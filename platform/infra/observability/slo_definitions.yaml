@@ -1,0 +1,52 @@
+# Service Level Objectives — Nigerian Fraud Detection Platform
+# Review quarterly or after major incidents.
+#
+# Error budget = (1 - availability_target) × 30 days
+# e.g. 99.9% → 43.2 min/month allowed downtime
+
+slos:
+
+  scoring_api:
+    description: "Fraud decision endpoint (/api/v1/decide)"
+    targets:
+      availability_pct:   99.9        # 43 min/month allowed downtime
+      latency_p99_ms:     100         # 99th percentile inference latency
+      latency_p50_ms:     30          # median latency target
+      error_rate_pct:     0.1         # < 0.1% 5xx responses
+    measurement_window:   "30d"
+    alert_on_burn_rate:   true        # Alert when error budget burns > 5×/1h or > 2×/6h
+
+  ingestion_api:
+    description: "Transaction ingestion endpoint (/api/v1/transactions)"
+    targets:
+      availability_pct:   99.9
+      latency_p99_ms:     200         # Kafka produce adds latency
+      error_rate_pct:     0.1
+      kafka_lag_max:      1000        # Max consumer lag before alerting
+    measurement_window:   "30d"
+
+  feature_store:
+    description: "Feast online feature freshness (Redis-backed)"
+    targets:
+      freshness_seconds:  60          # Features must be < 60s old
+      cache_hit_rate_pct: 95          # Redis hit rate target
+    measurement_window:   "24h"
+    # Breaching freshness means ML model sees stale features → higher false negatives
+
+  kafka_pipeline:
+    description: "Kafka → Flink streaming pipeline"
+    targets:
+      end_to_end_latency_seconds: 5   # Raw event → velocity features in Flink
+      consumer_lag_max:           500
+      error_rate_pct:             0.05
+    measurement_window:           "1h"
+
+  model_quality:
+    description: "Fraud detection model performance (from daily reconciliation)"
+    targets:
+      precision_min:      0.85        # < 15% false positive rate (legit transactions blocked)
+      recall_min:         0.80        # Catch at least 80% of actual fraud
+      auc_min:            0.90        # Model AUC must stay above 0.90
+      fairness_gap_max:   0.05        # AUC gap across payment channels must be < 5%
+    measurement_window:   "7d"
+    evaluated_by:         "daily_recon DAG + retrain_ml_model DAG"

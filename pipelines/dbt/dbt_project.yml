@@ -1,0 +1,21 @@
+name: 'fraud_analytics'
+version: '1.0.0'
+config-version: 2
+
+# Trỏ tới cấu hình kết nối trong profiles.yml
+profile: 'fraud_dwh'
+
+# Định nghĩa các thư mục chứa code
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+# Cấu hình Materialization (Cách dbt lưu dữ liệu vào Database)
+models:
+  fraud_analytics:
+    staging:
+      materialized: view
+    intermediate:
+      materialized: view
+    marts:
+      materialized: table

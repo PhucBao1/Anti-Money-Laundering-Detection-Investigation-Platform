@@ -1,0 +1,156 @@
+services:
+  fastapi-ingestion:
+    build:
+      context: ../..
+      dockerfile: services/ingestion_api/Dockerfile
+    container_name: ingestion-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../data:/app/data
+    environment:
+      - KAFKA_BROKERS=broker:29092
+      - SCHEMA_REGISTRY_URL=http://schema-registry:8081
+    networks:
+      - data-network
+    restart: unless-stopped
+    # /ready, not /health: the process being alive says nothing about whether it
+    # can publish. A missing schema now kills the container on startup instead of
+    # serving 202s that vanish.
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+        reservations:
+          memory: 256M
+
+  # The scoring service. It was defined only in dev.yml and staging.yml, so the
+  # stack `make up` brings you had an ingestion API, a feature pipeline, and nothing
+  # to score with.
+  scoring-api:
+    build:
+      context: ../..
+      dockerfile: services/model_serving/Dockerfile
+    container_name: scoring-api
+    ports:
+      - "8002:8001"   # 8001 on the host is taken; see the Kong note below
+    volumes:
+      # Only the fallback bundle and the Feast repo. In the default (registry) mode the
+      # model does NOT come from this mount — it is pulled from MLflow at startup.
+      - ../../artifacts:/app/artifacts:ro
+      - ../../ml/feature_repo:/app/ml/feature_repo:ro
+    environment:
+      - REDIS_HOST=fraud-redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_SSL=false
+      - KAFKA_BOOTSTRAP_SERVERS=broker:29092
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MODEL_SOURCE=${MODEL_SOURCE:-registry}
+      - MODEL_NAME=aml_lgbm
+      - MODEL_STAGE=Production
+      - AML_MODEL_PATH=artifacts/aml_lgbm.pkl
+      - API_KEY=${API_KEY:?set API_KEY in .env}
+      # The online-only Feast config. The default repo declares a Spark offline
+      # store, which this image neither has nor needs.
+      - FEAST_REPO_PATH=ml/feature_repo/serving
+    networks:
+      - data-network
+    restart: unless-stopped
+    # /ready loads the model; a pod without one must not receive traffic.
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8001/ready').status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s   # LightGBM + SHAP take a moment to load
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "1.0"
+        reservations:
+          memory: 512M
+
+  feature-consumer:
+    build:
+      context: ../..
+      dockerfile: services/feature_materializer/Dockerfile
+    container_name: feature-consumer
+    environment:
+      REDIS_HOST: fraud-redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KAFKA_BROKERS: broker:29092
+    networks:
+      - data-network
+    restart: always
+
+  # =====================================================
+  # KONG API GATEWAY (DB-less mode)
+  # Single entry point: all external traffic → port 8080
+  # Routes: /api/v1/transactions → ingestion-api:8000
+  #         /api/v1/decide       → scoring-api:8001
+  # =====================================================
+  kong:
+    image: kong:3.6-ubuntu
+    container_name: kong-gateway
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/declarative/kong.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+    volumes:
+      - ../infra/kong/kong.yml:/kong/declarative/kong.yml
+    ports:
+      - "8080:8000"   # proxy — external clients call port 8080
+      - "8444:8443"   # HTTPS proxy
+    networks:
+      - data-network
+    depends_on:
+      - fastapi-ingestion
+      - scoring-api
+    restart: unless-stopped
+
+  # =====================================================
+  # TRANSACTION SIMULATOR
+  # Sends synthetic Nigerian transactions to Kafka.
+  # Override SCENARIO to switch scenarios.
+  #
+  # Usage:
+  #   docker compose -f docker-compose.apps.yml run chaos-simulator python tools/chaos_simulator/scenario_normal.py
+  #   docker compose -f docker-compose.apps.yml run -e SCENARIO=salary_spike chaos-simulator
+  #   docker compose -f docker-compose.apps.yml run -e SCENARIO=stress chaos-simulator
+  # =====================================================
+  chaos-simulator:
+    build:
+      context: ../..
+      dockerfile: tools/chaos_simulator/Dockerfile
+    container_name: chaos-simulator
+    profiles:
+      - simulator   # Only starts with: docker compose --profile simulator up
+    environment:
+      - KAFKA_BROKERS=broker:29092
+      - KAFKA_TOPIC=raw_transactions
+      - SCENARIO=${SCENARIO:-normal}
+      - N_TRANSACTIONS=${N_TRANSACTIONS:-1000}
+      - TARGET_PER_MIN=${TARGET_PER_MIN:-500}
+    networks:
+      - data-network
+    restart: "no"   # Run once and exit
+
+networks:
+  data-network:
+    external: true
+    name: my_shared_network

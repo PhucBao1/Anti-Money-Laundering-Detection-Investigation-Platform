@@ -1,0 +1,104 @@
+# Staging environment — production-like but resource-constrained.
+# Use to validate changes before deploying to production.
+#
+# Differences from production:
+#   - 1 Kafka partition (vs 3 in prod)
+#   - Spark memory limited to 1GB (vs 4GB)
+#   - No Superset (BI dashboard not needed in staging)
+#   - LOG_LEVEL=INFO (vs DEBUG in dev)
+#   - SHADOW_MODE_ENABLED=true (test shadow scoring in staging)
+#
+# Usage:
+#   docker compose -f docker-compose.infra.yml -f docker-compose.staging.yml up -d
+
+services:
+
+  # ─── Ingestion API ───────────────────────────────────────────────────────────
+  ingestion-api:
+    build:
+      context: ../..
+      dockerfile: services/ingestion_api/Dockerfile
+    container_name: ingestion-api-staging
+    ports:
+      - "8000:8000"
+    environment:
+      - KAFKA_BROKERS=broker:29092
+      - SCHEMA_REGISTRY_URL=http://schema-registry:8081
+      - REDIS_HOST=fraud-redis
+      - REDIS_PORT=6379
+      - LOG_LEVEL=INFO
+      - PYTHONPATH=/app
+    networks:
+      - fraud-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+        reservations:
+          memory: 256M
+
+  # ─── Scoring API ─────────────────────────────────────────────────────────────
+  scoring-api:
+    build:
+      context: ../..
+      dockerfile: services/model_serving/Dockerfile
+    container_name: scoring-api-staging
+    ports:
+      - "8001:8001"
+    environment:
+      - REDIS_HOST=fraud-redis
+      - REDIS_PORT=6379
+      - REDIS_SSL=false
+      - KAFKA_BOOTSTRAP_SERVERS=broker:29092
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - SHADOW_MODE_ENABLED=true     # Enable shadow scoring in staging for A/B analysis
+      - ENSEMBLE_MODE=weighted
+      - LOG_LEVEL=INFO
+      - PYTHONPATH=/app
+    networks:
+      - fraud-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+        reservations:
+          memory: 512M
+
+  # ─── Prometheus (monitoring) ──────────────────────────────────────────────────
+  prometheus-staging:
+    image: prom/prometheus:latest
+    container_name: prometheus-staging
+    ports:
+      - "9091:9090"   # Different port to avoid conflict with dev prometheus
+    volumes:
+      - ../infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ../infra/observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+  # ─── Grafana (dashboards) ─────────────────────────────────────────────────────
+  grafana-staging:
+    image: grafana/grafana:latest
+    container_name: grafana-staging
+    ports:
+      - "3001:3000"   # Different port from prod Grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+    volumes:
+      - grafana-staging-data:/var/lib/grafana
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+volumes:
+  grafana-staging-data:
+
+networks:
+  fraud-network:
+    external: true
+    name: my_shared_network

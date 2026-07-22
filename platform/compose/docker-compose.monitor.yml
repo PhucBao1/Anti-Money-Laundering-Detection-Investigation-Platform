@@ -1,0 +1,252 @@
+services:
+
+# =====================================================
+# MLFLOW POSTGRES BACKEND
+# =====================================================
+
+  mlflow-db:
+    image: postgres:15-alpine
+    container_name: mlflow-db
+    environment:
+      POSTGRES_DB: mlflow
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${MLFLOW_DB_PASSWORD:?set MLFLOW_DB_PASSWORD in .env}
+    volumes:
+      - mlflow-db-data:/var/lib/postgresql/data
+    networks:
+      - fraud-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# =====================================================
+# MLFLOW
+# =====================================================
+
+  mlflow:
+    # Not the stock image: it has no psycopg2, and the backend store below is Postgres.
+    build:
+      context: ../infra/mlflow
+    image: fraud-mlflow:3.12.0
+    container_name: mlflow
+    ports:
+      - "5000:5000"
+    # --default-artifact-root /mlruns was a container path handed out to CLIENTS. With a
+    # local-filesystem artifact root the client writes to it DIRECTLY, so a trainer on
+    # the host tried to write to its own /mlruns and died with PermissionError — after
+    # the run had already been created. Metrics and tags landed; the model artifact did
+    # not, and the registry ended up holding a version with nothing in it.
+    #
+    # In proxy mode only the SERVER touches storage. Clients upload over HTTP against
+    # `mlflow-artifacts:/`, so a trainer on the host, in Airflow, or in Kaggle all work
+    # the same way, and none of them need filesystem or S3 credentials.
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --allowed-hosts mlflow:5000,localhost:5000,127.0.0.1:5000
+      --backend-store-uri postgresql://mlflow:${MLFLOW_DB_PASSWORD:?set MLFLOW_DB_PASSWORD in .env}@mlflow-db:5432/mlflow
+      --serve-artifacts
+      --artifacts-destination /mlruns
+      --default-artifact-root mlflow-artifacts:/
+    volumes:
+      - ../../mlruns:/mlruns
+    networks:
+      - fraud-network
+    depends_on:
+      mlflow-db:
+        condition: service_healthy
+
+  # =====================================================
+
+  # PROMETHEUS
+
+  # =====================================================
+
+  prometheus:
+    image: prom/prometheus
+
+    container_name: prometheus
+
+    ports:
+      - "9090:9090"
+
+    volumes:
+      - ../infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      # THE RULES WERE NEVER MOUNTED. `rule_files: /etc/prometheus/alert_rules.yml` pointed at a
+      # path that did not exist in the container, so thirteen alert rules were not merely routed
+      # nowhere — they were never LOADED. Prometheus logs a line about it and starts anyway.
+      - ../infra/observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+
+    networks:
+      - fraud-network
+
+  # =====================================================
+  # ALERTMANAGER — where an alert actually goes.
+  #
+  # Nine alert rules existed before this container did, and prometheus.yml had no `alerting:`
+  # block. Every one of them fired into nothing. A rule that routes nowhere is not an alert; it is
+  # a comment with a threshold in it.
+  # =====================================================
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ../infra/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    environment:
+      # A Slack webhook committed to a repository is a Slack webhook anyone can post to, and this
+      # platform has already shipped `mlflow123` once. Unset, both fall back to the local sink —
+      # so alerts still land somewhere visible instead of the container refusing to start.
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-http://alertmanager-sink:8080/alerts}
+      - PAGERDUTY_WEBHOOK_URL=${PAGERDUTY_WEBHOOK_URL:-http://alertmanager-sink:8080/alerts}
+    # ALERTMANAGER DOES NOT EXPAND ENVIRONMENT VARIABLES IN ITS CONFIG. `${SLACK_WEBHOOK_URL}` in
+    # the YAML is read as a literal string and the process dies with `unsupported scheme ""`.
+    # amtool caught that; the YAML parser did not. So the entrypoint writes the secrets to files,
+    # which is the mechanism Alertmanager actually supports (`api_url_file`, `url_file`).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /etc/alertmanager/secrets
+        printf '%s' "$$SLACK_WEBHOOK_URL"     > /etc/alertmanager/secrets/slack_url
+        printf '%s' "$$PAGERDUTY_WEBHOOK_URL" > /etc/alertmanager/secrets/pager_url
+        exec /bin/alertmanager \
+          --config.file=/etc/alertmanager/alertmanager.yml \
+          --storage.path=/alertmanager
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+  # A receiver that always exists. Without one, an alert with no Slack webhook configured is an
+  # alert that is dropped at the last hop — which is indistinguishable, from the outside, from an
+  # alert that never fired.
+  alertmanager-sink:
+    image: python:3.11-alpine
+    container_name: alertmanager-sink
+    command:
+      - python
+      - -c
+      - |
+        import json
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Sink(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                for alert in json.loads(body).get("alerts", []):
+                    print(f'[{alert["status"].upper()}] '
+                          f'{alert["labels"].get("alertname")}: '
+                          f'{alert["annotations"].get("summary")}', flush=True)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        HTTPServer(("", 8080), Sink).serve_forever()
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+  # =====================================================
+
+  # GRAFANA
+
+  # =====================================================
+
+  grafana:
+    image: grafana/grafana
+
+
+    container_name: grafana
+
+    ports:
+      - "3000:3000"
+
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+
+    volumes:
+      - grafana-storage:/var/lib/grafana
+
+    networks:
+      - fraud-network
+
+
+  # =====================================================
+
+  # NODE EXPORTER
+
+  # =====================================================
+
+  node-exporter:
+    image: prom/node-exporter
+    container_name: node-exporter
+    ports:
+      - "9100:9100"
+    networks:
+      - fraud-network
+
+  # =====================================================
+  # APACHE SUPERSET — Business Intelligence / Dashboards
+  # URL: http://localhost:8088  (admin / $SUPERSET_ADMIN_PASSWORD)
+  # =====================================================
+
+  superset:
+    image: apache/superset:4.0.2
+    container_name: superset
+    ports:
+      - "8088:8088"
+    environment:
+      - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY:?set SUPERSET_SECRET_KEY in .env}
+      - ADMIN_USERNAME=admin
+      - ADMIN_PASSWORD=${SUPERSET_ADMIN_PASSWORD:?set SUPERSET_ADMIN_PASSWORD in .env}
+      - ADMIN_EMAIL=admin@fraud-platform.com
+    volumes:
+      - superset-data:/app/superset_home
+      - ../infra/superset/init_superset.sh:/docker-entrypoint-initdb.d/init_superset.sh
+    networks:
+      - fraud-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # =====================================================
+  # JAEGER — Distributed Tracing
+  # UI: http://localhost:16686
+  # Receives traces from scoring-api and ingestion-api via UDP port 6831
+  # =====================================================
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.56
+    container_name: jaeger
+    ports:
+      - "16686:16686"    # Jaeger UI
+      - "6831:6831/udp"  # Thrift UDP — receives spans from OpenTelemetry
+      - "14268:14268"    # HTTP collector (alternative ingestion)
+    environment:
+      - COLLECTOR_ZIPKIN_HOST_PORT=:9411
+    networks:
+      - fraud-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:16686/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  grafana-storage:
+  mlflow-db-data:
+  superset-data:
+
+networks:
+  fraud-network:
+    external: true
+    name: my_shared_network

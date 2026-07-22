@@ -1,0 +1,37 @@
+# Web framework — the investigation API (api.py)
+fastapi>=0.95.0
+uvicorn>=0.20.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# The LangGraph investigation agent (agent.py) + self-hosted LLM client (llm.py)
+langgraph>=0.2.0
+openai>=1.0.0
+
+# Case store + semantic memory + regulatory RAG (store.py, semantic.py, regulatory.py) — all pgvector
+psycopg2-binary>=2.9.9
+
+# Consumes fraud.decisions.audit (consumer.py)
+confluent-kafka>=2.3.0
+
+# The ring query (graph.py) — closes_a_ring() against Neo4j
+neo4j>=5.0.0
+
+# Feature contract shared with model_serving (numpy for embedding vector packing) +
+# the lakehouse read path (lakehouse.py — account_edges out of the Iceberg gold layer)
+numpy>=1.23.0
+pandas>=1.5.0
+pyiceberg>=0.6.0
+
+# Observability & Metrics
+prometheus-client>=0.17.0
+opentelemetry-sdk>=1.20.0
+opentelemetry-instrumentation-fastapi>=0.40b0
+opentelemetry-exporter-jaeger-thrift>=1.20.0
+# <1.0.0b55 resolves alongside a newer opentelemetry-sdk that renamed sdk._logs.LogData, breaking
+# the exporter's own import at runtime with zero build-time error (confirmed live: every app
+# logged "no tracing exporter package installed" despite pip installing it clean).
+azure-monitor-opentelemetry-exporter>=1.0.0b55
+
+# Local libraries
+-e ../../libs/

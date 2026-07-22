@@ -1,0 +1,79 @@
+{
+  "namespace": "com.fraud.platform",
+  "type": "record",
+  "name": "Transaction",
+  "fields": [
+    {
+      "name": "transaction_id",
+      "type": "string"
+    },
+    {
+      "name": "event_time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "sender_account",
+      "type": "string"
+    },
+    {
+      "name": "receiver_account",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "bvn_linked",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "name": "sender_persona",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "amount_ngn",
+      "type": "double"
+    },
+    {
+      "name": "transaction_type",
+      "type": "string"
+    },
+    {
+      "name": "payment_channel",
+      "type": "string"
+    },
+    {
+      "name": "merchant_category",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "device_used",
+      "type": "string",
+      "default": "Unknown"
+    },
+    {
+      "name": "device_hash",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "ip_address",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "location",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "is_fraud",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

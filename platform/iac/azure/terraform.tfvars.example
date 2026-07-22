@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored — it names your subscription.
+
+# REQUIRED — the subscription the demo deploys into (and that `terraform destroy` empties).
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Optional — the defaults are the cheapest-that-measures. Override to push a load test harder.
+prefix      = "aml"
+location    = "southeastasia"
+environment = "demo"
+
+# FinOps tripwire. Keep it well under the $200 free credit; alerts fire at 50/80/100%.
+budget_amount_usd   = 50
+budget_alert_emails = ["you@example.com"]
+
+# The image tag the apps deploy. A git SHA from CI, or "latest" for a manual push.
+image_tag  = "latest"
+deploy_llm = true
+
+# Sizes — bump only if a load test needs the backend to keep up.
+postgres_sku       = "B_Standard_B1ms"
+eventhubs_capacity = 1

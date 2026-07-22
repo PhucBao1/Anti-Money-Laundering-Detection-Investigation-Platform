@@ -1,0 +1,36 @@
+project: fraud_detection
+
+registry: data/registry.db
+
+provider: local
+
+offline_store:
+    type: spark
+    spark_conf:
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        spark.sql.catalog.lakehouse: org.apache.iceberg.spark.SparkCatalog
+        spark.sql.catalog.lakehouse.type: jdbc
+        spark.sql.catalog.lakehouse.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+        spark.sql.catalog.lakehouse.uri: jdbc:postgresql://postgres-catalog:5432/iceberg_metadata
+        spark.sql.catalog.lakehouse.jdbc.user: ${ICEBERG_JDBC_USER}
+        spark.sql.catalog.lakehouse.jdbc.password: ${ICEBERG_JDBC_PASSWORD}
+        spark.sql.catalog.lakehouse.warehouse: s3a://warehouse/
+        spark.sql.catalog.lakehouse.s3.endpoint: http://minio:9000
+        spark.sql.catalog.lakehouse.s3.path-style-access: "true"
+        spark.sql.defaultCatalog: lakehouse
+        spark.hadoop.fs.s3a.endpoint: http://minio:9000
+        spark.hadoop.fs.s3a.endpoint.region: us-east-1
+        spark.hadoop.fs.s3a.access.key: ${AWS_ACCESS_KEY_ID}
+        spark.hadoop.fs.s3a.secret.key: ${AWS_SECRET_ACCESS_KEY}
+        spark.hadoop.fs.s3a.path.style.access: "true"
+        spark.hadoop.fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
+        spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+        spark.hadoop.fs.s3a.aws.credentials.provider: org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider
+
+online_store:
+    type: redis
+    # Redis starts with `--requirepass`, so `feast materialize` without a password
+    # fails with NOAUTH. Feast expands ${VAR} via os.path.expandvars.
+    connection_string: redis:6379,password=${REDIS_PASSWORD}
+
+entity_key_serialization_version: 3

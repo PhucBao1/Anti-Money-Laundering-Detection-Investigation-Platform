@@ -1,0 +1,307 @@
+{
+  "title": "AML Platform \u2014 Ops / Technical",
+  "description": "RPS, latency, error rate, and inter-service dependency calls \u2014 auto-captured by the Azure Monitor OpenTelemetry exporter (libs/observability/tracing.py), no custom instrumentation. Data source: Azure Monitor (Application Insights), built into Managed Grafana \u2014 select it once on import.",
+  "tags": [
+    "aml-platform",
+    "ops"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests per second, by service",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(1h)\n| summarize RPS = count() / 60.0 by bin(TimeGenerated, 1m), AppRoleName\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Latency p50 / p90 / p99, by service",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(1h)\n| summarize p50=percentile(DurationMs,50), p90=percentile(DurationMs,90), p99=percentile(DurationMs,99) by bin(TimeGenerated, 1m), AppRoleName\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Error rate (%), by service",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(1h)\n| summarize total=count(), failed=countif(Success == false) by bin(TimeGenerated, 1m), AppRoleName\n| extend ErrorRatePct = 100.0 * failed / total\n| project TimeGenerated, AppRoleName, ErrorRatePct\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Dependency calls: case-manager -> vLLM / embed (chat + embedding latency)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppDependencies\n| where TimeGenerated > ago(1h)\n| where AppRoleName == 'fraud-case-manager'\n| summarize avg(DurationMs), p95=percentile(DurationMs,95) by bin(TimeGenerated, 1m), Target\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 9,
+      "title": "Model inference time only (GBM + GNN head) vs full endpoint latency above",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "description": "aml.gbm_inference_ms/aml.gnn_inference_ms from ensemble_service.compute_final_risk() \u2014 wall-clock around predict() only, no Redis embedding fetch, no SHAP, no audit publish. Compare against panel 2's endpoint p50/p90/p99: the gap is everything OTHER than the model. gbm_inference_ms is the real decision path (LightGBM, embeddings baked in as 64 of its 91 features); gnn_inference_ms is the separate MLP head that computes a score even where blend_weight_gbm=1.0 means it decides nothing \u2014 its latency is a cost with no payoff until the ensemble gate approves a nonzero weight.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(1h)\n| where Name has '/api/v1/decide'\n| extend gbm_ms = todouble(Properties[\"aml.gbm_inference_ms\"]), gnn_ms = todouble(Properties[\"aml.gnn_inference_ms\"])\n| where isnotempty(gbm_ms)\n| summarize avg_gbm_inference_ms = avg(gbm_ms), p95_gbm_inference_ms = percentile(gbm_ms, 95), avg_gnn_inference_ms = avg(gnn_ms) by bin(TimeGenerated, 1m)\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Request volume (24h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(24h)\n| summarize Total = count()",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 6,
+      "title": "p99 latency (24h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 6,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(24h)\n| summarize p99 = percentile(DurationMs, 99)",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Error count (24h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(24h)\n| where Success == false\n| summarize Failures = count()",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Note: custom business counters (llm_ungrounded_total, gnn embedding hit/miss, block_rate, ...) live in each app's own /metrics endpoint \u2014 Container Apps has no pod-level Prometheus discovery, so they do not auto-populate here. See docs/azure_deploy_checklist.md for the curl-based capture used for the CV screenshot.",
+      "type": "text",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "See `docs/azure_deploy_checklist.md` \u2014 section \"Custom metrics not in Grafana\"."
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Feast config for the SCORING SERVICE only.'
+#
+# The offline store here is a placeholder that satisfies validation. Materialisation
+# and training use ../feature_store.yaml, which runs inside the Spark image.
+project: fraud_detection
+
+registry: ../data/registry.db
+
+provider: local
+
+# Never read by this service. Declared only because RepoConfig requires it.
+offline_store:
+    type: file
+
+online_store:
+    type: redis
+    # The password is not optional: infra.yml starts Redis with `--requirepass`.
+    # Without it every online lookup fails with NOAUTH, the circuit breaker opens,
+    # and every account silently scores as cold.
+    connection_string: ${REDIS_HOST}:${REDIS_PORT},ssl=${REDIS_SSL},password=${REDIS_PASSWORD}
+
+entity_key_serialization_version: 3

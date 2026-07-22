@@ -1,0 +1,222 @@
+groups:
+  - name: fraud_api_slo
+    rules:
+
+      # p99 inference latency > 100ms (SLO breach)
+      - alert: ScoringAPIHighLatency
+        expr: |
+          histogram_quantile(0.99,
+            rate(fraud_inference_latency_ms_bucket[5m])
+          ) > 100
+        for: 2m
+        labels:
+          severity: warning
+          team: mlops
+        annotations:
+          summary: "Scoring API p99 latency breached SLO"
+          description: "p99 latency is {{ $value | humanizeDuration }}ms (SLO: 100ms)"
+
+      # 5xx error rate > 0.1% over 5 minutes
+      - alert: ScoringAPIHighErrorRate
+        expr: |
+          rate(http_requests_total{job="fraud-scoring-api", status=~"5.."}[5m])
+          /
+          rate(http_requests_total{job="fraud-scoring-api"}[5m]) > 0.001
+        for: 2m
+        labels:
+          severity: critical
+          team: mlops
+        annotations:
+          summary: "Scoring API error rate above SLO"
+          description: "Error rate is {{ $value | humanizePercentage }} (SLO: 0.1%)"
+
+      # Scoring API down
+      - alert: ScoringAPIDown
+        expr: up{job="fraud-scoring-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: mlops
+        annotations:
+          summary: "Fraud scoring API is unreachable"
+          description: "fraud-scoring-api has been down for more than 1 minute"
+
+  - name: fraud_feature_store
+    rules:
+
+      # Feature freshness > 60s (Flink or Feast materialization lagging)
+      - alert: FeatureStoreStaleness
+        expr: feature_freshness_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+          team: de
+        annotations:
+          summary: "Feature store is stale"
+          description: >
+            Feature freshness is {{ $value }}s (SLO: 60s).
+            Check Flink velocity pipeline or Feast materialization job.
+
+      # Redis cache miss rate > 5%
+      - alert: FeatureStoreHighMissRate
+        expr: |
+          rate(feast_errors_total[5m])
+          /
+          (rate(feast_requests_total[5m]) + 1) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          team: de
+        annotations:
+          summary: "Feast feature fetch error rate high"
+          description: "Feast error rate {{ $value | humanizePercentage }} (SLO: 5%)"
+
+  - name: fraud_business_metrics
+    rules:
+
+      # Fraud BLOCK rate spikes (> 50% of decisions blocked — possible model issue)
+      - alert: HighFraudBlockRate
+        expr: |
+          rate(fraud_decisions_total{decision="BLOCK"}[5m])
+          /
+          rate(fraud_decisions_total[5m]) > 0.50
+        for: 5m
+        labels:
+          severity: warning
+          team: mlops
+        annotations:
+          summary: "Unusually high fraud BLOCK rate"
+          description: >
+            BLOCK rate is {{ $value | humanizePercentage }} over last 5m.
+            Possible model drift or data issue. Check Evidently report.
+
+      # No decisions at all for 5 minutes (pipeline stalled)
+      - alert: NoFraudDecisions
+        expr: rate(fraud_decisions_total[5m]) == 0
+        for: 5m
+        labels:
+          severity: critical
+          team: mlops
+        annotations:
+          summary: "Fraud scoring pipeline stalled — zero decisions"
+          description: "No fraud decisions in the last 5 minutes. Check Kafka consumer and scoring-api."
+
+  - name: fraud_kafka_pipeline
+    rules:
+
+      # Kafka consumer lag too high (Flink or ingestion consumer falling behind)
+      - alert: KafkaConsumerLagHigh
+        expr: kafka_consumer_lag_sum > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: de
+        annotations:
+          summary: "Kafka consumer lag exceeds threshold"
+          description: "Consumer lag is {{ $value }} messages (SLO: 1000)"
+
+      # Ingestion API down
+      - alert: IngestionAPIDown
+        expr: up{job="fraud-ingestion-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: de
+        annotations:
+          summary: "Fraud ingestion API is unreachable"
+          description: "fraud-ingestion-api has been down for more than 1 minute"
+
+      # =====================================================================================
+      # THE ALERTS FOR SILENT FAILURE.
+      #
+      # Every rule above this line fires when something BREAKS: a process is down, latency is up,
+      # errors are up. Those are the easy ones — they announce themselves.
+      #
+      # The failures that actually hurt this platform did none of that. They kept returning 200,
+      # in four milliseconds, with a plausible score:
+      #
+      #   * another project's Redis owned the DNS name `redis`. Our services read ITS keyspace for
+      #     an entire session. Every account came back with no history, every velocity rule went
+      #     quiet, and a seeded money mule with 1,400 outgoing transfers was APPROVED. Redis was
+      #     up. It authenticated. It answered every command.
+      #   * the sigmoid saturated and the top 1,097 rows of the alert queue were ordered by float
+      #     ties. The model still blocked. The metrics still looked fine.
+      #
+      # An alert that only fires on an exception is an alert that would have caught none of it.
+      # =====================================================================================
+
+      # THE ONE THIS PLATFORM MOST NEEDED AND DID NOT HAVE.
+      #
+      # If the nightly embedding job dies, the graph model switches itself off — one account at a
+      # time, silently. Every request still succeeds. Every latency is normal. `gnn_margin` just
+      # becomes the response to a zero vector, forever, and no error is raised anywhere.
+      #
+      # A healthy platform sits at a few percent misses (genuinely new accounts). Above 50%, the
+      # batch job is dead and the best model on the platform is not running.
+      - alert: GNNEmbeddingsMissing
+        expr: |
+          rate(gnn_embedding_misses_total[15m])
+            / clamp_min(rate(gnn_embedding_misses_total[15m])
+                        + rate(gnn_embedding_hits_total[15m]), 0.001) > 0.5
+        for: 15m
+        labels:
+          severity: critical
+          team: ml
+          service: scoring-api
+        annotations:
+          summary: "The graph model has silently switched itself off"
+          description: >-
+            {{ $value | humanizePercentage }} of node-embedding lookups are missing. The nightly
+            materialisation has probably failed, and the platform is scoring without the graph —
+            with no error, at normal latency, returning 200 to everything.
+
+      # A model that has stopped deciding. Not "stopped responding" — stopped DECIDING.
+      #
+      # The deployed threshold blocks 0.26% of traffic. If that goes to zero, the model is not being
+      # conservative; it is disabled. This platform has twice shipped a threshold mathematically
+      # incapable of firing (0 blocks in 300,000 rows) and found out by scoring the dataset weeks
+      # later.
+      - alert: SilentModelDegradation
+        expr: |
+          rate(fraud_decisions_total[1h]) > 0
+          and rate(blocked_transactions_total[1h]) == 0
+        for: 1h
+        labels:
+          severity: critical
+          team: ml
+          service: scoring-api
+        annotations:
+          summary: "The model is scoring but has blocked nothing for an hour"
+          description: >-
+            Decisions are flowing and not one of them is a BLOCK. Either the threshold cannot be
+            reached, or the model is returning a constant. Both have happened here.
+
+      # Redis is UP and holds nothing we wrote. The failure that looks exactly like success.
+      - alert: OnlineStoreEmpty
+        expr: redis_hits_total > 0 and rate(redis_misses_total[10m]) / clamp_min(rate(redis_hits_total[10m]) + rate(redis_misses_total[10m]), 0.001) > 0.9
+        for: 10m
+        labels:
+          severity: critical
+          team: ml
+          service: scoring-api
+        annotations:
+          summary: "Nine in ten feature lookups miss — is this our Redis?"
+          description: >-
+            Redis answers, and has none of our keys. `data-network` is shared with other projects
+            and one of them once owned the alias `redis`; our services read its keyspace and every
+            account came back cold. Check REDIS_HOST is `fraud-redis`.
+
+      # The audit trail has a hole in it. That is a compliance failure, not an availability one.
+      - alert: AuditEventsLost
+        expr: rate(audit_publish_failures_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          team: de
+          service: scoring-api
+        annotations:
+          summary: "Decisions are being made and not recorded"
+          description: >-
+            {{ $value }} audit events per second are failing to publish. Every one is a decision
+            that happened and cannot be replayed — and "why was this payment stopped" is a question
+            a regulator is entitled to an answer to.

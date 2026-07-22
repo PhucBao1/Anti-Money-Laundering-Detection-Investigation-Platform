@@ -1,0 +1,103 @@
+version: 2
+
+sources:
+  - name: lakehouse
+    description: "Iceberg tables in the lakehouse (Silver + Gold layers)"
+    tables:
+      - name: silver_transactions
+        identifier: transactions
+        schema: silver
+        description: >
+          Typed, deduplicated IBM AML transfers written by
+          pipelines/spark/bronze_to_silver.py. Columns: transaction_id, event_time,
+          from_bank, from_account, to_bank, to_account, src_node, dst_node,
+          amount_paid, pay_currency, amount_received, recv_currency,
+          payment_format, is_laundering, processed_at.
+
+      - name: fraud_alerts
+        schema: gold
+        description: >
+          Alerting 1-hour windows written by the Flink job
+          (services/streaming_engine/core/sql/sink/fraud_alerts_iceberg_sink.sql).
+          LOW_RISK windows are filtered out before the insert.
+
+      - name: fraud_audit
+        schema: gold
+        description: >
+          Every scoring decision, landed from the Kafka audit topic by the Flink
+          sink (sink/fraud_audit_iceberg_sink.sql), upserted on transaction_id.
+          Exists so a decision can be joined to the label that arrives weeks later.
+
+models:
+  - name: stg_transactions
+    description: "Typed AML transfers from the Silver layer, with structural flags"
+    columns:
+      - name: transaction_id
+        description: "Deterministic sha1 of the source row; the MERGE key"
+        tests:
+          - unique
+          - not_null
+      - name: event_time
+        tests:
+          - not_null
+      - name: src_node
+        description: "Sender graph node '<bank>_<account>' — account ids repeat across banks"
+        tests:
+          - not_null
+      - name: dst_node
+        tests:
+          - not_null
+      - name: amount_paid
+        description: "USD. No upper bound asserted: the source genuinely holds transfers above 7e7"
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              inclusive: false
+      - name: payment_format
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['ach', 'bitcoin', 'cash', 'cheque', 'credit card', 'reinvestment', 'wire']
+      - name: is_laundering
+        description: "The label. Nothing downstream may derive a per-account feature from it"
+        tests:
+          - not_null
+
+  - name: stg_fraud_alerts
+    description: "Alerting velocity windows emitted by the Flink streaming job"
+    columns:
+      - name: account
+        tests:
+          - not_null
+      - name: window_end
+        tests:
+          - not_null
+      - name: fraud_risk
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['HIGH_RISK', 'MEDIUM_RISK']
+
+  - name: stg_model_decisions
+    description: "Scoring-API audit trail: one row per decision, upserted on transaction_id"
+    columns:
+      - name: transaction_id
+        description: "Unique because the Flink sink upserts; an append would double-count"
+        tests:
+          - unique
+          - not_null
+      - name: decision
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['BLOCK', 'REVIEW', 'APPROVE']
+      - name: risk_score
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+      - name: decided_at
+        tests:
+          - not_null

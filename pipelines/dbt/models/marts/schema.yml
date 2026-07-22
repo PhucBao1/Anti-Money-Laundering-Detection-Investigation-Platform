@@ -1,0 +1,89 @@
+version: 2
+
+models:
+  - name: fct_daily_laundering_stats
+    description: "Daily laundering KPIs. Read by humans and dashboards; never by a model."
+    columns:
+      - name: report_date
+        tests:
+          - unique
+          - not_null
+      - name: total_transactions
+        tests:
+          - not_null
+      - name: laundering_rate_pct
+        description: "Percent, four decimals — the base rate is ~0.1%"
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 100
+
+  - name: fct_laundering_by_payment_format
+    description: "Laundering rate per payment format per day. Replaces fct_fraud_by_channel."
+    columns:
+      - name: payment_format
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['ach', 'bitcoin', 'cash', 'cheque', 'credit card', 'reinvestment', 'wire']
+      - name: report_date
+        tests:
+          - not_null
+      - name: laundering_rate_pct
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 100
+      - name: cross_bank_pct
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 100
+
+  - name: fct_model_performance_weekly
+    description: >
+      Weekly precision/recall of the deployed model, from decisions joined to labels
+      that arrive weeks later. Accuracy is deliberately absent: at a ~0.1% base rate,
+      approving everything scores 99.9%.
+    columns:
+      - name: week_start
+        tests:
+          - unique
+          - not_null
+      - name: block_precision
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+      - name: block_recall
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+      - name: alert_rate
+        description: "Fraction of traffic needing a human. The analyst-capacity constraint."
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+
+  - name: dim_account_risk_tier
+    description: >
+      Account segmentation from money-flow STRUCTURE (fan-out, fan-in, cross-bank),
+      not from the account's own laundering history — a tier built on the label only
+      re-identifies accounts already caught.
+    columns:
+      - name: account
+        tests:
+          - unique
+          - not_null
+      - name: structural_risk_tier
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['HIGH', 'MEDIUM', 'LOW', 'MINIMAL']
+      - name: cross_bank_ratio
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1

@@ -1,0 +1,6 @@
+pytest
+pytest-cov
+httpx
+locust
+pybreaker>=1.0
+slowapi>=0.1.9

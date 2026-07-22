@@ -1,0 +1,12 @@
+fraud_dwh:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: postgres        # Tên service trong docker-compose
+      user: admin
+      password: password123
+      port: 5432
+      dbname: fraud_db
+      schema: gold_layer    # Tự động tạo schema này để chứa báo cáo
+      threads: 4            # Chạy 4 query song song

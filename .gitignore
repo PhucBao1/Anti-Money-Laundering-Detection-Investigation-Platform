@@ -1,0 +1,114 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# PEP 582; used by e.g. github.com/David-OConnor/pyflow and github.com/pdm-project/pdm
+__pypackages__/
+
+#Data
+# (root-anchored: KHÔNG dùng "data/" trần vì nó khớp mọi thư mục con tên "data"
+#  ở bất kỳ đâu, kể cả apps/ml_models/data/ chứa source code thật)
+/data/
+**/feature_repo/data/
+*.parquet
+*.db
+*.sqlite3
+
+#ML
+# (root-anchored: "models/" trần từng khớp nhầm data_pipeline/dbt_project/models/
+#  và apps/ml_models/models/ — đều là source code thật, không phải model binary)
+/models/
+artifacts/
+mlruns/
+*.pkl
+*.joblib
+*.h5
+*.pt
+*.onnx
+
+#log
+logs/
+*.log
+**/airflow/logs/
+
+# Runtime container-generated config (contains secrets: fernet_key, secret_key, db conn strings)
+**/airflow/config/airflow.cfg
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+.env.*
+!.env.example
+credentials/
+secrets/
+
+# Secrets
+*.key
+*.pem
+secrets/
+
+# Môi trường IDE / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+# Exported training set for Kaggle (2.3 GB) — rebuild with tools/export_gold_parquet.py
+data/gold_parquet/
+
+# Terraform — never commit state (may hold secrets), tfvars (names the subscription),
+# provider binaries, or plan files. The .tf source and *.example ARE tracked.
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+**/terraform.tfvars
+**/*.auto.tfvars
+!**/*.tfvars.example
+# .terraform.lock.hcl IS committed — it pins provider hashes so applies are reproducible.

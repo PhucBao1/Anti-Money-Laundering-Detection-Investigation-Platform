@@ -1,0 +1,66 @@
+{
+  "namespace": "com.fraud.platform",
+  "type": "record",
+  "name": "Transaction",
+  "doc": "IBM AML account-to-account transfer. Supersedes transaction_v1 (Nigerian schema), whose dataset carried no learnable signal. Node identity is (bank, account): account numbers repeat across banks, so keying on the account alone silently merges distinct accounts.",
+  "fields": [
+    {
+      "name": "transaction_id",
+      "type": "string",
+      "doc": "Deterministic id derived from the source row (the AML CSV has no id column). Used for dedup / idempotent MERGE in the medallion."
+    },
+    {
+      "name": "event_time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "Transaction time. Drives Flink watermarks and the point-in-time feature cutoffs."
+    },
+    {
+      "name": "from_bank",
+      "type": "string"
+    },
+    {
+      "name": "from_account",
+      "type": "string"
+    },
+    {
+      "name": "to_bank",
+      "type": "string"
+    },
+    {
+      "name": "to_account",
+      "type": "string"
+    },
+    {
+      "name": "amount_paid",
+      "type": "double",
+      "doc": "Debited from the sender, in pay_currency."
+    },
+    {
+      "name": "pay_currency",
+      "type": "string"
+    },
+    {
+      "name": "amount_received",
+      "type": "double",
+      "doc": "Credited to the receiver, in recv_currency. A mismatch with amount_paid implies FX, fees, or structuring."
+    },
+    {
+      "name": "recv_currency",
+      "type": "string"
+    },
+    {
+      "name": "payment_format",
+      "type": "string",
+      "doc": "ACH / Wire / Cheque / Credit Card / Reinvestment. Laundering attempts in the source patterns overwhelmingly use ACH."
+    },
+    {
+      "name": "is_laundering",
+      "type": "boolean",
+      "default": false,
+      "doc": "Label. Present for replay/backfill; unknown (false) for live ingestion."
+    }
+  ]
+}

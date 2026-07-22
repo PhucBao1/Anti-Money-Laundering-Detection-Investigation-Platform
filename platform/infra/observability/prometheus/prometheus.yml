@@ -1,0 +1,36 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+# WHERE THE ALERTS GO.
+#
+# This block did not exist. Nine alert rules were defined, evaluated, and FIRED — into nothing.
+# Prometheus does not warn you about that: an alert with no alertmanager is a rule that changes
+# state in a UI nobody has open.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['prometheus:9090']
+
+  - job_name: node-exporter
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  - job_name: fraud-ingestion-api
+    static_configs:
+      - targets: ['ingestion-api:8000']
+    metrics_path: /metrics
+
+  - job_name: fraud-scoring-api
+    static_configs:
+      - targets: ['scoring-api:8001']
+    metrics_path: /metrics

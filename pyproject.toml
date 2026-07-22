@@ -1,0 +1,154 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fraud-platform"
+version = "0.1.0"
+description = "Real-time anti-money-laundering detection platform (streaming, lakehouse, MLOps)"
+requires-python = ">=3.10"
+
+# Deliberately thin. Everything here is imported by `libs/`, which every component
+# depends on. A service that needs pandas asks for it in its own extra; making the
+# base install pull Spark and torch would mean the ingestion API image ships a GPU
+# stack it never calls.
+dependencies = [
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+]
+
+# One extra per deployable, matching the Dockerfiles. `pip install -e ".[serving]"`
+# installs the scoring API and nothing else.
+[project.optional-dependencies]
+ingestion = [
+    "fastapi>=0.95.0",
+    "uvicorn>=0.20.0",
+    "confluent-kafka[schema-registry]>=2.3.0",
+    "fastavro>=1.6.0",
+    "orjson>=3.9.0",
+    "certifi>=2023.7.22",
+    "slowapi>=0.1.9",
+    "prometheus-client>=0.17.0",
+    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-instrumentation-fastapi>=0.40b0",
+    "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b1",
+]
+
+serving = [
+    "fastapi>=0.95.0",
+    "uvicorn>=0.20.0",
+    "lightgbm>=3.3.0",
+    "shap>=0.42.0",
+    "pandas>=1.5.0",
+    "numpy>=1.23.0",
+    "scikit-learn>=1.2.0",
+    "joblib>=1.2.0",
+    "redis>=4.5.0",
+    "feast>=0.36.0",
+    "confluent-kafka>=2.3.0",
+    "pybreaker>=1.0",
+    "slowapi>=0.1.9",
+    "prometheus-client>=0.17.0",
+    "opentelemetry-api>=1.20.0",
+    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-instrumentation-fastapi>=0.40b0",
+    "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b1",
+    "mlflow>=2.5.0",
+]
+
+streaming = [
+    "apache-flink==1.19.1",
+    # The SQL job needs no Redis, but the Python UDFs read the online store.
+    "redis>=4.5.0",
+]
+
+materializer = [
+    "confluent-kafka>=2.3.0",
+    "redis>=4.5.0",
+]
+
+# The investigation API (api.py) + the Kafka consumer that opens cases and runs the LangGraph agent
+# (consumer.py) — two processes, one image, one extra.
+case_manager = [
+    "fastapi>=0.95.0",
+    "uvicorn>=0.20.0",
+    "langgraph>=0.2.0",
+    "openai>=1.0.0",
+    "psycopg2-binary>=2.9.9",
+    "confluent-kafka>=2.3.0",
+    "neo4j>=5.0.0",
+    "numpy>=1.23.0",
+    "pandas>=1.5.0",
+    "pyiceberg>=0.6.0",
+    "prometheus-client>=0.17.0",
+    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-instrumentation-fastapi>=0.40b0",
+    "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b1",
+]
+
+spark = [
+    "pyspark>=3.5.0",
+    "great-expectations>=0.18.0",
+]
+
+# The training path. Torch is here and nowhere else: the GNN is the only thing that
+# needs it, and it is trained on Kaggle, not in any service image.
+ml = [
+    "pandas>=1.5.0",
+    "numpy>=1.23.0",
+    "scikit-learn>=1.2.0",
+    "lightgbm>=3.3.0",
+    "torch>=2.0.0",
+    "mlflow>=2.5.0",
+    "joblib>=1.2.0",
+    "shap>=0.42.0",
+    "evidently>=0.4.0",
+]
+
+tools = [
+    "confluent-kafka[schema-registry]>=2.3.0",
+    "fastavro>=1.6.0",
+    "orjson>=3.9.0",
+    "pandas>=1.5.0",
+]
+
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov",
+    "httpx",
+    "locust",
+    # Imported by the service code the tests exercise. Neither was declared anywhere
+    # before, so the chaos suite could not even be collected.
+    "pybreaker>=1.0",
+    "slowapi>=0.1.9",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "pyyaml",
+    "deepeval>=4.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["libs*", "services*", "pipelines*", "ml*", "tools*"]
+exclude = ["tests*", "notebooks*", "docs*", "platform*", "data*", "artifacts*", "mlruns*"]
+
+[tool.pytest.ini_options]
+# `pythonpath = ["."]` is the point of this block. Without it the suite only passes
+# when pytest happens to be invoked from the repo root, and `services/model_serving`
+# imported `from src.core...`, which resolved only when the CWD was that directory.
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::FutureWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]

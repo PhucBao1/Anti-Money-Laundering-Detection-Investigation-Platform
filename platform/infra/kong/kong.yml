@@ -1,0 +1,51 @@
+_format_version: "3.0"
+_transform: true
+
+# Kong DB-less declarative config
+# All traffic enters through port 8080 → Kong routes to backend services
+
+services:
+  - name: ingestion-api
+    url: http://ingestion-api:8000
+    routes:
+      - name: ingest-route
+        paths:
+          - /api/v1/transactions
+        methods:
+          - POST
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 2000
+          policy: local
+
+  - name: scoring-api
+    url: http://scoring-api:8001
+    routes:
+      - name: decide-route
+        paths:
+          - /api/v1/decide
+          - /api/v1/explain
+        methods:
+          - POST
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 1000
+          policy: local
+
+  - name: health-check
+    url: http://ingestion-api:8000
+    routes:
+      - name: health-route
+        paths:
+          - /health
+        methods:
+          - GET
+
+plugins:
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true

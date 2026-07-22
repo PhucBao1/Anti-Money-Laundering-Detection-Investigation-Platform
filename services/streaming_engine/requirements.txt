@@ -1,0 +1,7 @@
+# BẮT BUỘC: Phiên bản PyFlink phải khớp chính xác 100% với phiên bản Flink Base Image (1.17.1)
+apache-flink==1.19.1
+
+# Thư viện để kết nối với Feature Store (Redis) trong hàm UDF
+redis>=4.5.0
+pydantic>=2.10.0
+pydantic_settings>=2.10.0

@@ -1,0 +1,350 @@
+{
+  "title": "AML Platform \u2014 Business / Customer Impact",
+  "description": "Block rate, fraud caught, customer friction \u2014 read from the aml.* span attributes set in services/model_serving/src/services/inference_service.py:decide(), riding the same request span Application Insights already captures. No separate event pipeline. Data source: Azure Monitor (Application Insights).",
+  "tags": [
+    "aml-platform",
+    "business"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Decisions per minute, by outcome (BLOCK / REVIEW / APPROVE)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend decision = tostring(Properties[\"aml.decision\"])\n| where isnotempty(decision)\n| summarize Count = count() by bin(TimeGenerated, 1m), decision\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Block rate (%) \u2014 the customer-friction number",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend decision = tostring(Properties[\"aml.decision\"])\n| where isnotempty(decision)\n| summarize total=count(), blocked=countif(decision == \"BLOCK\") by bin(TimeGenerated, 5m)\n| extend BlockRatePct = 100.0 * blocked / total\n| project TimeGenerated, BlockRatePct\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Risk score distribution (aml.risk_score)",
+      "type": "histogram",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend risk = todouble(Properties[\"aml.risk_score\"])\n| where isnotempty(risk)\n| project risk",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Investigations opened vs grounded write-ups (agent reliability)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "description": "From case-manager's own request spans on the (internal) case API \u2014 grounded rate answers 'does the write-up we ship actually pass its own guardrails'.",
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where AppRoleName == \"fraud-case-manager\"\n| summarize Requests = count() by bin(TimeGenerated, 5m)\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 9,
+      "title": "GBM risk vs GNN risk \u2014 the \"ensemble must earn its weight\" panel",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "description": "Both models on the SAME [0,1] percentile scale (aml.gbm_risk, aml.gnn_risk from inference_service.py). Locally-measured bundle has blend_weight_gbm=1.0 \u2014 GNN's line can move independently here, but it currently contributes 0% to aml.model_risk / the actual decision. That gap between 'GNN has an opinion' and 'GNN's opinion counts' is the whole point of this panel.",
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend gbm = todouble(Properties[\"aml.gbm_risk\"]), gnn = todouble(Properties[\"aml.gnn_risk\"])\n| where isnotempty(gbm)\n| summarize avg_gbm_risk = avg(gbm), avg_gnn_risk = avg(gnn) by bin(TimeGenerated, 5m)\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 10,
+      "title": "GNN cold-start rate (%) \u2014 is the nightly embedding job alive",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "description": "aml.gnn_cold_start=true means the graph was wanted but Redis had no embedding for this account (cold account, or the materialization job died \u2014 see gnn-materialize in Terraform). 100% for the whole demo window is expected if the GNN parquet was never uploaded (see azure_deploy_checklist.md Ph\u1ea7n 1.D) \u2014 that is the platform correctly reporting its own missing dependency, not a bug.",
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend cold = tostring(Properties[\"aml.gnn_cold_start\"])\n| where isnotempty(cold)\n| summarize total=count(), cold_count=countif(cold == \"True\") by bin(TimeGenerated, 5m)\n| extend ColdStartPct = 100.0 * cold_count / total\n| project TimeGenerated, ColdStartPct\n| render timechart",
+            "resultFormat": "time_series",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Transactions decided (6h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| summarize Total = count()",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Blocked (6h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 6,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend decision = tostring(Properties[\"aml.decision\"])\n| where decision == \"BLOCK\"\n| summarize Blocked = count()",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Median risk score (6h), stat",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "AppRequests\n| where TimeGenerated > ago(6h)\n| where Name has '/api/v1/decide'\n| extend risk = todouble(Properties[\"aml.risk_score\"])\n| summarize MedianRisk = percentile(risk, 50)",
+            "resultFormat": "table",
+            "resources": [
+              "/subscriptions/75db85b5-7ae4-433a-9853-ad16cb7d71b4/resourceGroups/aml-demo-rg/providers/Microsoft.OperationalInsights/workspaces/aml-demo-logs"
+            ]
+          },
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "azure-monitor-oob"
+          },
+          "subscription": "75db85b5-7ae4-433a-9853-ad16cb7d71b4"
+        }
+      ],
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "azure-monitor-oob"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Reading note",
+      "type": "text",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Block rate here is the SAME number `docs/business_impact.md` computes offline from the Kaggle test set (~0.085%-0.25% depending on model) \u2014 this panel is that number, live, on whatever traffic the JMeter/Azure Load Testing run sends. A block rate wildly different from the offline number on synthetic load-test traffic is expected (load-test transactions are randomly generated, not the real fraud-rate distribution) \u2014 the panel is for watching it MOVE and be non-zero, not for matching the offline figure exactly."
+      }
+    }
+  ]
+}

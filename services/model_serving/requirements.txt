@@ -1,0 +1,28 @@
+fastapi>=0.95.0
+uvicorn>=0.20.0
+anyio>=3.6.0  # already a transitive dep of starlette; pinned explicitly because main.py tunes
+              # its default thread-pool limiter directly, not just through fastapi/starlette
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+confluent-kafka>=2.3.0
+feast>=0.35.0
+redis>=4.5.0
+numpy>=1.23.0
+pandas>=1.5.0
+joblib>=1.2.0
+lightgbm>=3.3.0
+shap>=0.42.0
+
+mlflow==3.12.0
+
+prometheus-client>=0.17.0
+pybreaker>=1.0.0
+slowapi>=0.1.9
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+opentelemetry-instrumentation-fastapi>=0.40b0
+opentelemetry-exporter-jaeger-thrift>=1.20.0
+# <1.0.0b55 resolves alongside a newer opentelemetry-sdk that renamed sdk._logs.LogData, breaking
+# the exporter's own import at runtime with zero build-time error (confirmed live: every app
+# logged "no tracing exporter package installed" despite pip installing it clean).
+azure-monitor-opentelemetry-exporter>=1.0.0b55

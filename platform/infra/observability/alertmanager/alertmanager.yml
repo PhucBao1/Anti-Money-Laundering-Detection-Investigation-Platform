@@ -1,0 +1,85 @@
+# Where an alert actually goes.
+#
+# Nine alert rules existed before this file did, and Prometheus had no `alerting:` block — so every
+# one of them fired into nothing. A rule that routes nowhere is not an alert; it is a comment with
+# a threshold in it.
+
+global:
+  resolve_timeout: 5m
+
+# ==========================================================================================
+# THE ROUTING TREE.
+#
+# Grouped by ALERTNAME AND SERVICE, not by severity. Ten instances of the same problem is one
+# incident and should be one page; ten different problems at once is ten, and collapsing them by
+# severity would hide nine of them behind the first.
+# ==========================================================================================
+route:
+  receiver: default
+  group_by: ['alertname', 'service']
+  group_wait: 30s          # let a burst settle before the first notification
+  group_interval: 5m       # ...and before adding new members to an existing group
+  repeat_interval: 4h      # nagging is how an on-call learns to ignore the channel
+
+  routes:
+    # A model that has silently stopped using its best signal. This is the alert this platform
+    # most needed and did not have — see the rule's own comment. It pages.
+    - matchers: [ 'alertname =~ "SilentModelDegradation|GNNEmbeddingsMissing|NoFraudDecisions"' ]
+      receiver: pager
+      group_wait: 10s
+      repeat_interval: 1h
+
+    - matchers: [ 'severity = "critical"' ]
+      receiver: pager
+      repeat_interval: 2h
+
+    - matchers: [ 'severity = "warning"' ]
+      receiver: slack
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: 'http://alertmanager-sink:8080/alerts'
+        send_resolved: true
+
+  # THE SECRET COMES FROM A FILE, NOT FROM THE CONFIG.
+  #
+  # Alertmanager does NOT expand environment variables in its config — `${SLACK_WEBHOOK_URL}` is
+  # read as a literal string, and it fails to start with `unsupported scheme ""`. amtool caught
+  # that; a YAML parser did not, and neither did my own test. Config that parses is not config
+  # that runs.
+  #
+  # `api_url_file` is the supported way: the container's entrypoint writes the file from the
+  # environment at startup, so no webhook URL is ever committed. A Slack webhook in a repository
+  # is a Slack webhook anyone can post to.
+  - name: slack
+    slack_configs:
+      - api_url_file: /etc/alertmanager/secrets/slack_url
+        channel: '#fraud-alerts'
+        title: '{{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }})'
+        text: >-
+          {{ range .Alerts }}{{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          {{ end }}
+        send_resolved: true
+
+  - name: pager
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/pager_url
+        send_resolved: true
+
+# ==========================================================================================
+# INHIBITION — what NOT to say.
+#
+# When the scoring API is DOWN, its latency is also high, its error rate is also high, and its
+# decision rate is also zero. Sending four pages for one outage is how an on-call engineer learns
+# to silence the channel, and the next real alert arrives into a muted room.
+# ==========================================================================================
+inhibit_rules:
+  - source_matchers: [ 'alertname = "ScoringAPIDown"' ]
+    target_matchers: [ 'service = "scoring-api"' ]
+    equal: ['service']
+
+  # A dead Kafka makes every consumer look broken. It is one incident.
+  - source_matchers: [ 'alertname = "KafkaDown"' ]
+    target_matchers: [ 'alertname =~ "KafkaConsumerLagHigh|NoFraudDecisions"' ]

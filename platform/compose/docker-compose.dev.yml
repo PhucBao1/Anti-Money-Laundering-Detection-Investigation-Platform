@@ -1,0 +1,68 @@
+# Development environment — minimal services with hot reload.
+# Starts only: ingestion-api, scoring-api, Redis, Kafka (+ Zookeeper).
+# Excludes: Flink, Spark, Superset, Grafana, Prometheus, MLflow, Jaeger.
+#
+# Usage:
+#   docker compose -f docker-compose.infra.yml -f docker-compose.dev.yml up -d
+#   (or run infra separately first, then: docker compose -f docker-compose.dev.yml up)
+
+services:
+
+  # ─── Ingestion API — hot reload ─────────────────────────────────────────────
+  ingestion-api-dev:
+    build:
+      context: ../..
+      dockerfile: services/ingestion_api/Dockerfile
+    container_name: ingestion-api-dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../services/ingestion_api:/app/services/ingestion_api   # hot reload: src changes reflected immediately
+      - ../../libs:/app/libs
+    environment:
+      - KAFKA_BROKERS=broker:29092
+      - SCHEMA_REGISTRY_URL=http://schema-registry:8081
+      - REDIS_HOST=fraud-redis
+      - REDIS_PORT=6379
+      - LOG_LEVEL=DEBUG
+      - PYTHONPATH=/app
+    command: uvicorn services.ingestion_api.src.main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+  # ─── Scoring API — hot reload ────────────────────────────────────────────────
+  scoring-api-dev:
+    build:
+      context: ../..
+      dockerfile: services/model_serving/Dockerfile
+    container_name: scoring-api-dev
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../../services/model_serving:/app/services/model_serving   # hot reload
+      - ../../libs:/app/libs
+      - ../../ml:/app/ml                                           # feature_repo for Feast
+      # The trained bundle. Mounting only ml/ left /ready failing with
+      # "AML model not found at artifacts/aml_lgbm.pkl" on a fresh dev stack.
+      - ../../artifacts:/app/artifacts:ro
+    environment:
+      - REDIS_HOST=fraud-redis
+      - REDIS_PORT=6379
+      - REDIS_SSL=false
+      - KAFKA_BOOTSTRAP_SERVERS=broker:29092
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - AML_MODEL_PATH=artifacts/aml_lgbm.pkl
+      # SHADOW_MODE_ENABLED / ENSEMBLE_MODE removed: the shadow model and the
+      # weighted-vs-gated ensemble were XGBoost-era settings the code no longer reads.
+      - LOG_LEVEL=DEBUG
+      - PYTHONPATH=/app
+    command: uvicorn services.model_serving.main:app --host 0.0.0.0 --port 8001 --reload
+    networks:
+      - fraud-network
+    restart: unless-stopped
+
+networks:
+  fraud-network:
+    external: true
+    name: my_shared_network

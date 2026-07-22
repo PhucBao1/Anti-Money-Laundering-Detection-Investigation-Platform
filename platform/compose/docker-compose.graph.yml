@@ -1,0 +1,75 @@
+# The graph store — for the questions SQL cannot ask.
+#
+# WHY THIS EXISTS, WHEN THERE IS ALREADY A LAKEHOUSE
+# ---------------------------------------------------
+# `gold.account_edges` answers "who has this account dealt with" in 0.13s, and that was the
+# whole point of building it. What it CANNOT answer, at any speed, is:
+#
+#     MATCH path = (a)-[:PAID*3..12]->(a)   RETURN path
+#
+# A variable-length path. In SQL that is a recursive CTE joining a 63.8M-row table to itself an
+# unknown number of times, and it does not finish. In a graph store it is a traversal: each hop
+# follows a pointer, and the cost is the size of the ANSWER, not the size of the table.
+#
+# That difference is not a database benchmark. It is the difference between being able to detect
+# CYCLE and STACK — two of the eight typologies IBM plants in this data — and not.
+#
+# MEASURED, against IBM's own answer key: at the deployed alert budget, LightGBM catches 56.4%
+# of CYCLE transactions. It is its WORST typology of the eight, exactly as the hop count
+# predicts. No feature of one row can see a ring, and neither can a 2-layer GNN, whose receptive
+# field stops two hops out.
+#
+# AND IT IS NOT IN THE REQUEST PATH
+# ----------------------------------
+# Scoring stays at 4 ms on Redis. Neo4j serves the INVESTIGATION, where a human or an agent is
+# about to spend ten minutes on the answer and can afford a second — and it serves the BATCH
+# job that turns ring membership into a feature the trees can read.
+services:
+
+  neo4j:
+    image: neo4j:5.20-community
+    container_name: fraud-neo4j
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"     # browser
+      - "${NEO4J_BOLT_PORT:-7687}:7687"     # driver
+    environment:
+      # No default. The last generic credential in this repo was `neo4j/neo4j`, which is also
+      # the credential in every tutorial on the internet.
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+
+      # 2.07M nodes and 31.9M relationships. The page cache is where the graph lives once it is
+      # warm; the heap is where traversals build their intermediate state. Undersize the page
+      # cache and every hop is a disk read, which is exactly the property that made the
+      # lakehouse slow at this.
+      NEO4J_server_memory_pagecache_size: 2G
+      NEO4J_server_memory_heap_initial__size: 1G
+      NEO4J_server_memory_heap_max__size: 2G
+
+      # A ring query that walks 12 hops through a hub with 5,229 counterparties will not come
+      # back. This is the circuit breaker: an investigation endpoint that hangs is worse than
+      # one that says no.
+      NEO4J_db_transaction_timeout: 30s
+
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*,gds.*
+      NEO4J_PLUGINS: '["apoc","graph-data-science"]'
+    volumes:
+      - neo4j-data:/data
+      - neo4j-import:/var/lib/neo4j/import      # the bulk loader reads CSV from here
+    networks:
+      - data-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  neo4j-data:
+  neo4j-import:
+
+networks:
+  data-network:
+    external: true
+    name: my_shared_network

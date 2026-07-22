@@ -1,0 +1,346 @@
+services:
+
+    # --------------------------------------------------------
+    # 1. KAFKA (KRAFT MODE) - CỐT LÕI STREAMING
+    # --------------------------------------------------------\
+  broker:
+    image: confluentinc/cp-kafka:8.2.0
+    hostname: broker
+    container_name: broker
+    ports:
+      - "9092:9092"
+      - "9101:9101"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://broker:29092,PLAINTEXT_HOST://localhost:9092'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_JMX_PORT: 9101
+      KAFKA_JMX_HOSTNAME: localhost
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@broker:29093'
+      KAFKA_LISTENERS: 'PLAINTEXT://broker:29092,CONTROLLER://broker:29093,PLAINTEXT_HOST://0.0.0.0:9092'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LOG_DIRS: '/var/lib/kafka/data'
+      # Replace CLUSTER_ID with a unique base64 UUID using "bin/kafka-storage.sh random-uuid"
+      # See https://docs.confluent.io/kafka/operations-tools/kafka-tools.html#kafka-storage-sh
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      - data-network
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:8.2.0
+    hostname: schema-registry
+    container_name: schema-registry
+    depends_on:
+      - broker
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: 'broker:29092'
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    networks:
+      - data-network
+
+  topics-setup:
+    image: confluentinc/cp-kafka:8.2.0
+    container_name: topics-setup
+    depends_on:
+      - broker
+    environment:
+      KAFKA_BROKER: broker:29092
+    volumes:
+      - ../infra/kafka:/scripts:ro
+    entrypoint: ["bash", "/scripts/create_topics.sh"]
+    networks:
+      - data-network
+    restart: "no"
+
+  # --------------------------------------------------------
+  # 2. FLINK CLUSTER - XỬ LÝ REAL-TIME
+  # --------------------------------------------------------
+
+  flink-sql-client:
+    image: cnfldemos/flink-sql-client-kafka:1.19.1-scala_2.12-java17
+    depends_on:
+      - flink-jobmanager
+    hostname: flink-sql-client
+    container_name: flink-sql-client
+    environment:
+      FLINK_JOBMANAGER_HOST: flink-jobmanager
+    networks:
+      - data-network
+
+  flink-jobmanager:
+    #image: cnfldemos/flink-kafka:1.19.1-scala_2.12-java17
+    build:
+      context: ../..
+      dockerfile: services/streaming_engine/Dockerfile
+    image: my-custom-flink:1.19.1
+    hostname: flink-jobmanager
+    container_name: flink-jobmanager
+    ports:
+    - 9081:8081
+    command: jobmanager
+    environment:
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      S3_ENDPOINT: ${CATALOG_S3_ENDPOINT}
+      POSTGRES_ICEBERG_USER: ${POSTGRES_ICEBERG_USER}
+      POSTGRES_ICEBERG_PASSWORD: ${POSTGRES_ICEBERG_PASSWORD}
+      # `-FLINK_PROPERTIES:` — with a leading dash — declared an environment variable
+      # literally named "-FLINK_PROPERTIES". Flink never read it. The job only worked
+      # because the default rpc address happens to match.
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        state.backend: rocksdb
+        state.backend.incremental: true
+        state.checkpoints.dir: file:///flink-state/checkpoints
+        state.savepoints.dir: file:///flink-state/savepoints
+        state.checkpoints.num-retained: 3
+        execution.checkpointing.interval: 60s
+        execution.checkpointing.mode: EXACTLY_ONCE
+        execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+    volumes:
+      # Checkpoints defaulted to JobManagerCheckpointStorage — Flink kept them in the
+      # JobManager's heap. The account-state aggregate is unbounded keyed state, so
+      # every checkpoint would have to fit in memory, and a JobManager restart lost
+      # all of it. Then the job resumes from an empty state, counts an account with
+      # 1,240 prior transfers as having one, and upserts that into Redis.
+      #
+      # A named volume is enough for a single-host compose. In production this is an
+      # object store: `state.checkpoints.dir: s3://warehouse/flink/checkpoints`.
+      - flink-state:/flink-state
+    networks:
+      - data-network
+
+  flink-taskmanager:
+    #image: cnfldemos/flink-kafka:1.19.1-scala_2.12-java17
+    #build:
+      #context: ../..
+      #dockerfile: services/streaming_engine/Dockerfile
+    image: my-custom-flink:1.19.1
+    hostname: flink-taskmanager
+    container_name: flink-taskmanager
+    depends_on:
+    - flink-jobmanager
+    command: taskmanager
+    deploy:
+      replicas: 1
+    environment:
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      S3_ENDPOINT: ${CATALOG_S3_ENDPOINT}
+      POSTGRES_ICEBERG_USER: ${POSTGRES_ICEBERG_USER}
+      POSTGRES_ICEBERG_PASSWORD: ${POSTGRES_ICEBERG_PASSWORD}
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        state.backend: rocksdb
+        state.backend.incremental: true
+        state.checkpoints.dir: file:///flink-state/checkpoints
+        state.savepoints.dir: file:///flink-state/savepoints
+    volumes:
+      - flink-state:/flink-state
+    networks:
+      - data-network
+
+  flink-job-submitter:
+    image: my-custom-flink:1.19.1
+    container_name: flink-job-submitter
+    depends_on:
+      - flink-jobmanager
+    # PLAINTEXT locally — the Kafka SASL_SSL properties main.py's _configure_kafka_auth() would
+    # otherwise set are only reached on Azure, where KAFKA_SECURITY_PROTOCOL=SASL_SSL.
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: broker:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    # Lệnh này sẽ đợi 12 giây cho JobManager khởi động xong, sau đó tự động ném Job lên
+    command: bash -c "
+        sleep 12 && \
+        flink run \
+        -m flink-jobmanager:8081 \
+        -py /opt/flink/usrlib/services/streaming_engine/src/main.py
+      "
+    networks:
+      - data-network
+    restart: on-failure # Nếu lỡ JobManager chưa lên kịp, nó sẽ thử lại
+
+    # --------------------------------------------------------
+    # 3. DATALAKE (ICEBERG + MINIO + SPARK) - XỬ LÝ BATCH
+    # --------------------------------------------------------
+
+  spark-iceberg:
+    #image: tabulario/spark-iceberg
+    #container_name: spark-iceberg
+    container_name: spark-iceberg-fraud
+    build:
+      context: ../..
+      dockerfile: pipelines/spark/docker/Dockerfile.spark
+    image: spark-iceberg-fraud:latest
+    #build: pipelines/spark/docker/
+    networks:
+      - data-network
+    depends_on:
+      - postgres-catalog
+      - minio
+    #volumes:
+      #- ../../warehouse:/home/iceberg/warehouse
+      #- ../../notebooks:/home/iceberg/notebooks/notebooks
+      #- ../../data-lake:/home/iceberg/datalake
+    environment:
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      - AWS_REGION=us-east-1
+      - CATALOG_WAREHOUSE=s3a://warehouse/  # <-- CỰC KỲ QUAN TRỌNG
+      - CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO
+      - CATALOG_S3_ENDPOINT=http://minio:9000
+      - CATALOG_S3_PATH_STYLE_ACCESS=true
+    ports:
+      - 8888:8888
+      - 8082:8080
+      #- 10000:10000
+      #- 10001:10001
+  spark-thrift:
+    #build:
+     # context: ../..
+      #dockerfile: pipelines/spark/docker/Dockerfile.spark
+    container_name: spark-dbt-thrift
+    image: spark-iceberg-fraud:latest
+    ports:
+      - "10000:10000"
+      - "4040:4040"
+    networks:
+      - data-network
+    volumes:
+      - ../../pipelines/spark:/opt/workspace/spark
+      - ../../pipelines/spark/docker/conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf
+    environment: # <-- THÊM ENVIRONMENT (Giống hệt spark-iceberg)
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      - AWS_REGION=us-east-1
+      - CATALOG_WAREHOUSE=s3a://warehouse/  # <-- CỰC KỲ QUAN TRỌNG
+      - CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO
+      - CATALOG_S3_ENDPOINT=http://minio:9000
+      - CATALOG_S3_PATH_STYLE_ACCESS=true
+      - spark.sql.defaultCatalog=lakehouse
+    # Ép nó chạy Thrift Server và sống liên tục
+    command: >
+      bash -c "/opt/spark/sbin/start-thriftserver.sh
+      --packages org.apache.iceberg:iceberg-spark-runtime-3.4_2.12:1.4.3,org.apache.iceberg:iceberg-aws-bundle:1.4.3
+      && tail -f /opt/spark/logs/*"
+
+  postgres-catalog:
+    image: postgres:15
+    container_name: postgres-catalog-fraud
+    environment:
+      - POSTGRES_USER=${CATALOG_DB_USER:?set CATALOG_DB_USER in .env}
+      - POSTGRES_PASSWORD=${CATALOG_DB_PASSWORD:?set CATALOG_DB_PASSWORD in .env}
+      - POSTGRES_DB=iceberg_metadata
+    ports:
+      - "5432:5432"
+    networks:
+      - data-network
+    volumes:
+      - ../../data/postgres:/var/lib/postgresql/data  # <-- Chìa khóa Production: Lưu cứng data Postgres xuống máy
+
+  minio:
+    image: minio/minio
+    container_name: minio
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      - MINIO_DOMAIN=minio
+    volumes:
+      #- ../../data/warehouse:/data
+      - ../../data/warehouse:/data
+    networks:
+      data-network:
+        aliases:
+          - warehouse.minio
+    ports:
+      - 9001:9001
+      - 9000:9000
+    command: ["server", "/data", "--console-address", ":9001"]
+  mc:
+    depends_on:
+      - minio
+    image: minio/mc
+    container_name: mc
+    networks:
+      - data-network
+    environment:
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      - AWS_REGION=us-east-1
+    entrypoint: |
+      /bin/sh -c "
+      until (/usr/bin/mc alias set minio http://minio:9000 admin password) do echo '...waiting...' && sleep 1; done;
+      /usr/bin/mc mb --ignore-existing minio/warehouse;
+      /usr/bin/mc policy set public minio/warehouse;
+      tail -f /dev/null
+      "
+
+    # --------------------------------------------------------
+    # 4. REDIS - TỐC ĐỘ CAO CHO TÍNH NĂNG FEATURE STORE
+    # --------------------------------------------------------
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    # maxmemory 2gb: measured, a five-field account hash costs ~275 bytes, so the
+    # 2.09M accounts in the source need ~0.58 GB, and the per-account velocity hashes
+    # need about as much again. The old 512mb guaranteed eviction under normal load.
+    #
+    # volatile-ttl, not allkeys-lru. The two caches are not equally valuable:
+    #   velocity       TTL 300s  — regenerates from the next Flink window
+    #   account state  no TTL    — the model's four strongest features
+    # allkeys-lru let Redis evict either one, silently, and Flink would never know to
+    # rewrite an account state it believes it already wrote. volatile-ttl evicts only
+    # keys carrying a TTL, soonest-to-expire first. If memory truly runs out, writes
+    # fail with OOM — which alerts, instead of quietly lying to the model.
+    #
+    # These comments sit ABOVE the key: `command: >` is a folded scalar, so every line
+    # inside it is part of the command string and a `#` there is an argument, not a
+    # comment. Compose rejected it with `invalid command line string`.
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --appendfsync everysec
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+      --maxmemory 2gb
+      --maxmemory-policy volatile-ttl
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      data-network:
+        aliases:
+          - fraud-redis
+
+volumes:
+  kafka-data:
+  redis-data:
+  # Shared by flink-jobmanager and flink-taskmanager. Deleting it discards the
+  # streaming state: the job then restarts from an empty aggregate and needs a
+  # `feast materialize` to rebuild Redis before it is allowed to write again.
+  flink-state:
+
+networks:
+  data-network:
+    external: true
+    name: my_shared_network

@@ -1,0 +1,86 @@
+# The model runs HERE. That is a compliance requirement, not a preference.
+#
+# WHY SELF-HOSTED
+# ---------------
+# The evidence pack contains account identifiers, amounts, timestamps and a money-flow path. In a
+# real institution those are customer data under GDPR and under every banking secrecy regime there
+# is. Posting them to a third-party inference API is a cross-border transfer of customer data to a
+# processor the bank has not contracted, and no amount of "we don't train on your data" in a
+# vendor's terms changes what it is.
+#
+# So the model runs inside the same network as the case store, and the data never leaves.
+#
+# WHY AN OPENAI-COMPATIBLE ENDPOINT AND NOT AN OLLAMA CLIENT
+# -----------------------------------------------------------
+# Ollama, vLLM, TGI and llama.cpp all speak the same wire protocol. Targeting it means the code
+# does not know or care which one is running — and the deployment decision (a laptop with no GPU,
+# a single A10, a fleet) becomes a config change rather than a rewrite.
+#
+#   development   Ollama, CPU, a 7B model quantised to 4 bits  ~5-10 tok/s
+#   production    vLLM, one GPU, the same model unquantised     ~500 tok/s, batched
+#
+# The interface is identical. `services/case_manager/src/llm.py` talks to `OPENAI_BASE_URL` and has
+# never heard of either.
+services:
+
+  ollama:
+    image: ollama/ollama:0.5.7
+    container_name: fraud-ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    environment:
+      # One model in memory. The box has 15 GB and the lakehouse wants most of it; loading a second
+      # model because a request asked for one is how the machine dies mid-investigation.
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_KEEP_ALIVE=30m
+      # An LLM call that hangs holds a case-manager worker. The consumer must keep opening cases.
+      - OLLAMA_LOAD_TIMEOUT=5m
+    networks:
+      - data-network
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          # A 7B model at Q4 is ~4.5 GB of weights plus the KV cache. Capped, because an OOM here
+          # must kill the model server and not the machine — this platform has taken the machine
+          # down twice already.
+          memory: 8G
+
+  # Pulls the model once and exits. Without it, the first case to arrive triggers a 4.5 GB download
+  # inside the request path, and the LLM "times out" for twenty minutes for reasons nothing logs.
+  ollama-pull:
+    image: ollama/ollama:0.5.7
+    container_name: fraud-ollama-pull
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "pulling ${LLM_MODEL:-qwen2.5:7b-instruct-q4_K_M} — this is a one-time download"
+        OLLAMA_HOST=http://ollama:11434 ollama pull ${LLM_MODEL:-qwen2.5:7b-instruct-q4_K_M}
+        echo "pulling ${LLM_EMBED_MODEL:-nomic-embed-text} for similar-case retrieval"
+        OLLAMA_HOST=http://ollama:11434 ollama pull ${LLM_EMBED_MODEL:-nomic-embed-text}
+        echo "pulling ${REG_EMBED_MODEL:-bge-m3} — multilingual, for regulatory retrieval"
+        OLLAMA_HOST=http://ollama:11434 ollama pull ${REG_EMBED_MODEL:-bge-m3}
+        OLLAMA_HOST=http://ollama:11434 ollama list
+    networks:
+      - data-network
+    restart: "no"
+
+volumes:
+  ollama-models:
+
+networks:
+  data-network:
+    external: true
+    name: my_shared_network

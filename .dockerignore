@@ -1,0 +1,17 @@
+# Bỏ qua các thư mục chứa dữ liệu sinh ra trong quá trình chạy
+warehouse/
+data/
+redis-data/
+kafka-data/
+
+# Bỏ qua môi trường ảo Python và cache
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Bỏ qua git
+.git/
+.gitignore
+
+# Chỉ giữ lại code (apps), libs và file cấu hình
