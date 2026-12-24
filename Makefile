@@ -1,6 +1,6 @@
 .PHONY: help network up up-batch up-monitor up-full down down-v build ps logs \
         smoke demo-fraud bench e2e \
-        seed-bronze medallion medallion-clean test test-fast format lint clean
+        bootstrap lock dev-model seed-bronze medallion medallion-clean test test-fast format lint clean
 
 # ==============================================================================
 # Compose layout
@@ -52,6 +52,9 @@ STREAM_SERVICES := broker schema-registry topics-setup postgres-catalog minio mc
                    fastapi-ingestion scoring-api feature-consumer
 
 help:
+	@echo "make bootstrap   - fetch model + regulatory texts (SOURCE=dir or https url)"
+	@echo "make dev-model   - train a stand-in model when the real one is not available"
+	@echo "make lock        - regenerate the pinned dependency sets"
 	@echo "make up          - end-to-end streaming path only (no Airflow, no Spark)"
 	@echo "make up-batch    - add Airflow"
 	@echo "make up-monitor  - add MLflow, Prometheus, Grafana, Jaeger"
@@ -64,6 +67,18 @@ help:
 	@echo "make e2e         - health-gate + Golden Path assertions against the live platform"
 	@echo "make medallion   - seed bronze from the CSV, run bronze->silver->gold locally"
 	@echo "make test        - full suite;  make test-fast skips Spark and Flink"
+
+# Fetch the model and regulatory texts git does not carry, checking each checksum.
+# SOURCE is a directory or an https base URL.
+bootstrap:
+	python tools/bootstrap_artifacts.py $(if $(SOURCE),--source $(SOURCE),--check)
+
+# A stand-in model for a machine without the real one. Its scores mean nothing.
+dev-model:
+	PYTHONPATH=. python tools/make_dev_model.py
+
+lock:
+	tools/lock.sh
 
 # Every compose file joins this network as `external`, so it must exist before any of
 # them start. `|| true` because `network create` fails when it already exists.

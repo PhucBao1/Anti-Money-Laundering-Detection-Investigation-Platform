@@ -8,30 +8,24 @@ RUN useradd -m appuser
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    librdkafka-dev \
-    curl \
+# LightGBM needs the OpenMP runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Layer caching: copy requirements trước, cài packages, rồi mới copy source
+# Pinned dependencies first, so source changes reuse this layer. `make lock` regenerates them.
+COPY services/model_serving/requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir -r /tmp/requirements.lock
+
 COPY --chown=appuser:appuser libs/ /app/libs/
 COPY --chown=appuser:appuser ml/ /app/ml/
 COPY --chown=appuser:appuser artifacts/aml_lgbm.pkl /app/artifacts/aml_lgbm.pkl
-COPY --chown=appuser:appuser services/model_serving/requirements.txt /app/services/model_serving/
-
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    cd /app/services/model_serving && \
-    pip install --no-cache-dir -r requirements.txt
-
 COPY --chown=appuser:appuser services/model_serving/ /app/services/model_serving/
 
 USER appuser
 
 EXPOSE 8001
 
-
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8001/ready').status==200 else 1)" || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/ready')"]
 
 CMD ["uvicorn", "services.model_serving.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2"]

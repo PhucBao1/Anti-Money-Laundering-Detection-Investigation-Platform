@@ -1,17 +1,17 @@
-# Bỏ qua các thư mục chứa dữ liệu sinh ra trong quá trình chạy
-warehouse/
-data/
-redis-data/
-kafka-data/
-
-# Bỏ qua môi trường ảo Python và cache
+.git/
+.github/
 .venv/
 venv/
-__pycache__/
-*.pyc
+**/__pycache__/
+**/*.pyc
+docs/
+notebooks/
+mlruns/
+warehouse/
+redis-data/
+kafka-data/
+.env
 
-# Bỏ qua git
-.git/
-.gitignore
-
-# Chỉ giữ lại code (apps), libs và file cấu hình
+# Only the regulatory texts are copied into an image; everything else in data/ is bulk.
+data/*
+!data/regulatory/
