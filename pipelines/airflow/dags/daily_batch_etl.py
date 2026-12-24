@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import os
 
-from platform_env import NETWORK, bind, lakehouse_environment
+from platform_env import NETWORK, bind, feast_registry, lakehouse_environment
 
 SPARK_IMAGE = 'spark-iceberg-fraud:latest'
 
@@ -29,8 +29,7 @@ with DAG(
 
     pipelines_mount = bind('pipelines')
     libs_mount = bind('libs')
-    # Writable: `feast apply` writes the registry into ml/feature_repo/data/.
-    ml_mount = bind('ml', read_only=False)
+    ml_mount = bind('ml')
     common_environment = lakehouse_environment()
 
     # Task 1: Bronze → Silver (medallion CANONICAL — pipelines/spark/bronze_to_silver.py)
@@ -181,7 +180,7 @@ with DAG(
         network_mode=NETWORK,
 
         mount_tmp_dir=False,
-        mounts=[pipelines_mount, libs_mount, ml_mount],
+        mounts=[pipelines_mount, libs_mount, ml_mount, feast_registry()],
 
         environment={**common_environment, 'REDIS_PASSWORD': os.environ['REDIS_PASSWORD']},
 

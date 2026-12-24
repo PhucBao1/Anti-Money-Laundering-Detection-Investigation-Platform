@@ -47,7 +47,8 @@ services:
       - "127.0.0.1:${SCORING_PORT:-8002}:8001"
     volumes:
       - ../../artifacts:/app/artifacts:ro
-      - ../../ml/feature_repo:/app/ml/feature_repo:ro
+      # Written by the Airflow task that runs `feast apply`; starts empty.
+      - feast-registry:/app/ml/feature_repo/data
       - scoring-data:/app/data          # audit events Kafka has not acknowledged
     environment:
       REDIS_HOST: fraud-redis
@@ -111,6 +112,7 @@ services:
 volumes:
   ingestion-data:
   scoring-data:
+  feast-registry:
 
 networks:
   data-network:

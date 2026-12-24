@@ -56,6 +56,8 @@ x-airflow-common:
     PLATFORM_HOST_ROOT: ${PLATFORM_HOST_ROOT:?set PLATFORM_HOST_ROOT in .env}
     PLATFORM_NETWORK: fincrime-platform
     DLQ_DIR: /opt/airflow/dlq
+    # Defined by docker-compose.apps.yml. Compose prefixes it with the project name.
+    FEAST_REGISTRY_VOLUME: ${COMPOSE_PROJECT_NAME}_feast-registry
     AVRO_SCHEMA_PATH: /opt/airflow/avro/transaction_v2.avsc
     S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
     S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}

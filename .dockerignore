@@ -15,3 +15,6 @@ kafka-data/
 # Only the regulatory texts are copied into an image; everything else in data/ is bulk.
 data/*
 !data/regulatory/
+
+# Local state, not code: the image starts with an empty Feast registry.
+ml/feature_repo/data/

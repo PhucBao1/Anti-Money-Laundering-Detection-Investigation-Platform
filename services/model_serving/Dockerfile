@@ -21,8 +21,9 @@ COPY --chown=appuser:appuser ml/ /app/ml/
 COPY --chown=appuser:appuser artifacts/aml_lgbm.pkl /app/artifacts/aml_lgbm.pkl
 COPY --chown=appuser:appuser services/model_serving/ /app/services/model_serving/
 
-# Holds the audit outbox. A volume mounted here inherits this ownership.
-RUN mkdir -p /app/data && chown appuser:appuser /app/data
+# Mount points for the audit outbox and the Feast registry. New volumes inherit this ownership.
+RUN mkdir -p /app/data /app/ml/feature_repo/data \
+    && chown appuser:appuser /app/data /app/ml/feature_repo/data
 
 USER appuser
 

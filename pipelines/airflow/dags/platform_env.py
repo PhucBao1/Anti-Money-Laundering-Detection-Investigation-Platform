@@ -17,6 +17,12 @@ def bind(directory: str, read_only: bool = True) -> Mount:
                  target=f"{WORKSPACE}/{directory}", type="bind", read_only=read_only)
 
 
+def feast_registry() -> Mount:
+    """The volume the scoring API reads the Feast registry from."""
+    return Mount(source=os.environ["FEAST_REGISTRY_VOLUME"],
+                 target=f"{WORKSPACE}/ml/feature_repo/data", type="volume")
+
+
 def lakehouse_environment() -> dict[str, str]:
     """Credentials for the Iceberg catalog and its object store."""
     return {
