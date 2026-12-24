@@ -51,7 +51,7 @@ emb.insert(0, "node", nodes)
 emb.to_parquet(work / "emb.parquet", index=False)
 
 # ---- run the notebook's cells, in order ------------------------------------------------
-nb = json.loads(Path("Kaggle/aml_v3_gbm_with_graph.ipynb").read_text())
+nb = json.loads(Path("notebooks/aml_v3_gbm_with_graph.ipynb").read_text())
 cells = [c for c in nb["cells"] if c["cell_type"] == "code"]
 
 scope: dict = {}

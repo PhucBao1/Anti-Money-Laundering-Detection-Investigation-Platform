@@ -69,7 +69,7 @@ with _zf.ZipFile(work / "aml_graphsage.pt") as z:
 # no meta.json — v4 re-derives HIDDEN and the node scaler itself
 
 # ---- run the notebook cells in order ----------------------------------------------------
-nb = json.loads(Path("Kaggle/aml_v4_temporal.ipynb").read_text())
+nb = json.loads(Path("notebooks/aml_v4_temporal.ipynb").read_text())
 code = [c for c in nb["cells"] if c["cell_type"] == "code"]
 
 scope: dict = {}

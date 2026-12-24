@@ -16,8 +16,6 @@ import ast
 import json
 from pathlib import Path
 
-import pytest
-
 from libs.features.aml import (
     CATEGORICAL_COLUMNS,
     FEATURE_COLUMNS,
@@ -25,9 +23,7 @@ from libs.features.aml import (
     GRAPH_FEATURE_COLUMNS,
 )
 
-NOTEBOOK = Path(__file__).resolve().parents[2] / "Kaggle" / "aml_v3_gbm_with_graph.ipynb"
-
-pytestmark = pytest.mark.skipif(not NOTEBOOK.exists(), reason="the v3 notebook is not present")
+NOTEBOOK = Path(__file__).resolve().parents[2] / "notebooks" / "aml_v3_gbm_with_graph.ipynb"
 
 
 def _constants() -> dict:
