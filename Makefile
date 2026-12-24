@@ -67,13 +67,13 @@ lock:
 	tools/lock.sh
 
 up-core:
-	$(COMPOSE) $(CORE) up -d $(CORE_SERVICES)
+	$(COMPOSE) $(CORE) up -d --build $(CORE_SERVICES)
 
 up:
-	$(COMPOSE) $(CORE) up -d $(STREAM_SERVICES)
+	$(COMPOSE) $(CORE) up -d --build $(STREAM_SERVICES)
 
 up-dev:
-	$(COMPOSE) $(CORE) $(call compose_file,dev) up -d $(CORE_SERVICES)
+	$(COMPOSE) $(CORE) $(call compose_file,dev) up -d --build $(CORE_SERVICES)
 
 up-batch:
 	$(COMPOSE) $(CORE) $(BATCH) up -d
