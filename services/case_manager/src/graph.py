@@ -1,53 +1,16 @@
-"""
-The questions SQL cannot ask.
+"""Money-flow graph queries in Neo4j: rings, layering chains and paths between accounts.
 
-`gold.account_edges` answers "who has this account dealt with" in 0.13 seconds, and that is what
-it was built for. What no amount of tuning will get it to answer is:
-
-    MATCH path = (a)-[:PAID*3..12]->(a)   RETURN path
-
-A VARIABLE-LENGTH path. In SQL that is a recursive CTE joining a 63.8M-row table to itself an
-unknown number of times, and it does not finish. Here each hop follows a pointer, and the cost
-is the size of the ANSWER, not the size of the table.
-
-WHY THIS IS WORTH A DATABASE
-----------------------------
-Measured, against IBM's own typology answer key: at the deployed alert budget, LightGBM catches
-56.4% of CYCLE transactions — its WORST of the eight typologies, exactly as the hop count
-predicts. No feature of one row can see a ring. Neither can a 2-layer GNN, whose receptive field
-stops two hops out. Both models detect that the ACCOUNTS are unusual; neither detects the SHAPE.
-
-AND A CYCLE QUERY IS NOT A CLASSIFIER
--------------------------------------
-Most cycles in a 2.07M-account graph are innocent. A pays B, B pays A back next month — that is
-a ring, and it is commerce. So these queries are a CANDIDATE GENERATOR and an EVIDENCE SOURCE,
-not a detector, and pretending otherwise would flood an analyst with true-but-meaningless rings.
-
-Two things make them useful anyway:
-
-  * TIME-RESPECTING. Money moves forward. A ring whose hops are not in increasing time order is
-    not a ring, it is a coincidence of who-paid-whom, and there are millions of those.
-  * A WINDOW. IBM's planted cycles close in days (the example in HI-Medium_Patterns.txt closes
-    in about 42 hours). A ring that takes three weeks is a supply chain.
-
-WHAT IT GIVES BACK THAT A SCORE CANNOT
---------------------------------------
-The ring itself. "0.94" is not something a compliance officer can file. "$2.3M moved through
-five accounts across four days and returned to its origin" is a SAR, and it is the reason the
-investigation substrate exists at all.
+Results are evidence for an analyst, not a classifier: most rings are ordinary trade.
+Every query is bounded by hops, by path count or frontier size, and rings also by time.
+See docs/engineering/DESIGN_NOTES.md#ring-queries.
 """
 from __future__ import annotations
 
 import os
 from functools import lru_cache
 
-# A hub reached 5,229 distinct counterparties in a single hour. A 12-hop walk through one of
-# those does not come back, and an investigation endpoint that hangs is worse than one that says
-# no. Every query below is bounded — by hops, by time, and by the number of paths returned.
-# 10, not 12. Measured on the real graph: a naive Cypher `[:PAID*2..12]` takes 32s and times
-# out, because it builds every path before filtering. 10 hops returns in 2.3s. Rings LONGER than
-# that are found by pipelines/graph/find_rings.py, which prunes DURING expansion and does 12 hops
-# in one second — but it is a batch job, and this is a request path.
+# Hop ceiling for request-path queries: Cypher builds every path before filtering, and 12 hops
+# times out. pipelines/graph/find_rings.py covers longer rings as a batch job.
 MAX_HOPS = 10
 WINDOW_DAYS = 7
 MAX_PATHS = 50
@@ -70,71 +33,27 @@ def _run(cypher: str, **params) -> list[dict]:
         return [record.data() for record in session.run(cypher, **params)]
 
 
-# ==========================================================================================
-# TIME-RESPECTING, always. `reduce` walks the path and asserts each hop is later than the last.
-#
-# Dropping that one clause is the difference between finding laundering rings and finding every
-# pair of companies that trade in both directions. The query would still return paths, it would
-# still look like it worked, and the answer would be worthless.
-# ==========================================================================================
+# Each hop must be later than the one before. Without this clause the queries still return paths,
+# but they match any two companies that trade in both directions.
 _FORWARD_IN_TIME = """
   ALL(i IN range(0, size(relationships(path)) - 2)
       WHERE relationships(path)[i].at < relationships(path)[i + 1].at)
 """
 
-# ==========================================================================================
-# AND THE ACCOUNTS IN BETWEEN MUST BE DIFFERENT ACCOUNTS.
-#
-# Without this, the first ring query run against the real graph came back with:
-#
-#     accounts: ["0134266_814167590", "0134266_814167590", "0134266_814167590"]
-#
-# A SELF-LOOP. The account paid itself, twice, and the pattern `(a)-[:PAID*2..8]->(a)` matched it
-# happily — it is, technically, a path that leaves `a` and returns to `a`.
-#
-# `self_loop` is one of the 27 model features, so these are not rare: an internal transfer
-# between two ledgers of the same account is an ordinary thing. Returned unfiltered, they would
-# have been the TOP result of every ring query, ranked first by "how much came back" — because
-# money you send yourself comes back in full.
-#
-# The Spark job that measured the 271x enrichment had this filter (`a != b && b != c`). The
-# Cypher did not, and nothing would have told me: the query ran, returned paths, and every one of
-# them was a lie that looked like the headline finding.
-# ==========================================================================================
+# Accounts between the start and the end must be distinct. Otherwise self-transfers match as
+# rings and rank first, because all of the money "comes back".
 _DISTINCT_INTERMEDIARIES = """
   size(apoc.coll.toSet(nodes(path))) = size(nodes(path)) - 1
 """
 
 
-# ==========================================================================================
-# THE RING-CLOSING WALK.
-#
-# `closes_a_ring` asks: is there a time-respecting path from the RECEIVER back to the SENDER,
-# lying entirely in the window before this transfer? Two obvious ways to write that are wrong:
-#
-#   * shortestPath + WHERE. Neo4j finds the shortest path by HOP COUNT and then applies the
-#     predicate. If that path is not time-respecting it returns NOTHING — it does not go looking
-#     for a longer path that is. On the real 12-hop ring, the closing transfer came back as
-#     "no ring". And one hop took 26.7 seconds while the planner explored a hub.
-#
-#   * A plain `[:PAID*1..11]` with the predicates. Cypher builds every path first; at an average
-#     out-degree of 15 that is 15^11 paths and it does not return.
-#
-# So: expand ONE HOP AT A TIME, and discard everything that cannot lead back before taking the
-# next step. The time bound is brutal — every hop must be later than the last AND inside the
-# window — so the frontier shrinks instead of exploding.
-# ==========================================================================================
-
-# A 12-hop RING has an 11-hop RETURN PATH. The first version of this capped at 10 and cut off, by
-# exactly one hop, the ring it existed to find.
+# A 12-hop ring has an 11-hop return path.
 RETURN_PATH_HOPS = 11
 
-# A clearing account with 1,076,979 outgoing transfers is not a ring participant, it is plumbing.
-# The 99th percentile out-degree is 147.
+# Skip clearing accounts and other hubs. The 99th percentile out-degree is 147.
 _HUB_DEGREE = 500
 
-# The frontier is bounded. A case that opens slowly is a case; a case-manager that hangs on one
-# hub account stops opening cases at all.
+# Upper bound on paths kept per hop, so one hub cannot stall the consumer.
 _FRONTIER_CAP = 20_000
 
 _RING_SEED = """
@@ -174,13 +93,7 @@ LIMIT $cap
 
 def cycles_through(account: str, max_hops: int = 6, window_days: int = WINDOW_DAYS,
                    limit: int = MAX_PATHS) -> list[dict]:
-    """
-    Money that left this account and came back.
-
-    The one shape neither model on this platform can see, and the one that writes itself into a
-    narrative: "$2.3M left 66_MULE_OUT, passed through five accounts across four days, and
-    returned."
-    """
+    """Return rings that start and end at the account, ordered by the share of money returned."""
     cypher = f"""
     MATCH path = (a:Account {{accountId: $account}})-[:PAID*2..{min(max_hops, MAX_HOPS)}]->(a)
     WHERE {_FORWARD_IN_TIME}
@@ -211,13 +124,9 @@ def cycles_through(account: str, max_hops: int = 6, window_days: int = WINDOW_DA
 
 def layering_chains(account: str, min_hops: int = 3, max_hops: int = 6,
                     window_days: int = WINDOW_DAYS, limit: int = MAX_PATHS) -> list[dict]:
-    """
-    STACK: money walked through a chain of accounts, each one holding it briefly.
+    """Return chains of transfers leaving the account, fastest first.
 
-    The signature is not the amount — IBM's own STACK examples change currency at every hop — it
-    is the SPEED. A legitimate payment chain has each account holding funds for days. A layering
-    chain moves them within hours, because the point is distance from the source, not use of the
-    money.
+    Ranked by mean dwell time, because layering moves money on within hours.
     """
     cypher = f"""
     MATCH path = (a:Account {{accountId: $account}})
@@ -244,15 +153,11 @@ def layering_chains(account: str, min_hops: int = 3, max_hops: int = 6,
 
 
 def shortest_path_between(source: str, target: str, max_hops: int = MAX_HOPS) -> list[dict]:
-    """
-    How is this account connected to that one?
+    """Return the shortest path by hop count, if its hops are in time order.
 
-    The question an investigator asks when two names show up in the same file, and the one that
-    is genuinely impossible in SQL: the answer's length is not known before it is found.
+    A longer path that is in time order is not searched for.
     """
-    # Clamped HERE, not in the route. The API caps `max_hops` at 8, but a caller that imports
-    # this module directly is a caller the API cannot protect — and the thing being protected is
-    # a database that a 40-hop walk through a 5,229-degree hub will not return from.
+    # Clamped here as well as in the API, because other callers import this module directly.
     cypher = f"""
     MATCH (a:Account {{accountId: $source}}), (b:Account {{accountId: $target}})
     MATCH path = shortestPath((a)-[:PAID*1..{min(max_hops, MAX_HOPS)}]->(b))
@@ -268,54 +173,12 @@ def shortest_path_between(source: str, target: str, max_hops: int = MAX_HOPS) ->
 def closes_a_ring(sender: str, receiver: str, at: str,
                   max_hops: int = RETURN_PATH_HOPS,
                   window_days: int = WINDOW_DAYS) -> dict | None:
+    """Return the ring this transfer closes, or None. Too slow for scoring.
+
+    Looks for a path from receiver back to sender lying entirely before `at`, so it uses no future
+    information. "Is in a ring" must never be a model feature: at the first hop no ring exists yet.
+    Do not replace the hop-by-hop walk with `shortestPath`; see DESIGN_NOTES.md#ring-queries.
     """
-    Does THIS transfer close a ring? The only ring question that is point-in-time valid.
-
-    THE MISTAKE THIS EXISTS TO AVOID
-    --------------------------------
-    A time-respecting triangle is 271x enriched for laundering — measured, on the full graph. The
-    obvious next move is `in_3cycle` as a model feature. It is LEAKAGE, and it is exactly the class
-    of bug this platform already paid for once with `historical_fraud_rate`.
-
-    A ring A->B->C->A has its first hop at t1 and closes at t3. **At t1 the ring does not exist.**
-    Labelling the transfer A->B with `in_3cycle=true` uses information from t3 — the future. It
-    would train beautifully and it would be UNCOMPUTABLE at serving time, because when A pays B
-    nobody knows the money will come home five days later.
-
-    THE QUESTION THAT IS VALID
-    --------------------------
-    For the CLOSING hop C->A at t3, every other edge of the ring is in the PAST. So:
-
-        is there a path  receiver -> ... -> sender  lying entirely in the window before `at`?
-
-    Everything it reads already happened. It leaks nothing, and it is the single transfer most
-    worth stopping — the moment the money comes home.
-
-    AND IT IS NOT A HOT-PATH FEATURE
-    --------------------------------
-    This query takes about a second; the scoring budget is four milliseconds. It runs on the
-    ~12,000 transfers the model already flagged, asynchronously, when a case is opened — not on all
-    31.9M. The payment has already been decided; an analyst is about to spend ten minutes on it.
-
-    NOT shortestPath, AND NOT ONE CYPHER QUERY
-    ------------------------------------------
-    Both were tried against the real graph and both were wrong — in ways that returned an answer.
-
-      * `shortestPath((b)-[:PAID*1..n]->(a)) WHERE <time constraints>` finds THE shortest path by
-        HOP COUNT, and only then applies the predicate. If that path is not time-respecting it
-        returns nothing; it does NOT go looking for a longer path that is. Asked about the real
-        12-hop ring, the transfer that closes it came back "no ring". And one hop of that check
-        took 26.7 SECONDS while the planner explored a hub.
-
-      * A plain `[:PAID*1..11]` with the predicates builds every path first. At an average
-        out-degree of 15 that is 15^11 paths, and it does not return.
-
-    So: the same frontier expansion as pipelines/graph/find_rings.py. Walk forward one hop at a
-    time and discard everything that cannot lead back to `sender` BEFORE taking the next step. The
-    time bound is brutal, so the frontier shrinks instead of exploding.
-    """
-    # 11, not 10. A 12-hop RING has an 11-hop RETURN PATH, and the first version of this capped at
-    # 10 — cutting off, by exactly one hop, the ring it was written to find.
     ceiling = min(max_hops, RETURN_PATH_HOPS)
 
     frontier = _run(_RING_SEED, node=receiver, at=at, window=window_days, cap=_FRONTIER_CAP)
@@ -335,11 +198,9 @@ def closes_a_ring(sender: str, receiver: str, at: str,
 
 
 def _as_ring(sender: str, receiver: str, at: str, path: dict) -> dict:
-    """The path back, plus the transfer that closed it."""
+    """Combine the return path with the transfer that closed it."""
     return {
-        # The graph was asked for the path from RECEIVER back to SENDER. This transfer — the one
-        # being scored — is the hop that closes the ring, and it is not in that path. A narrative
-        # built from the query alone would be missing the very transfer it is about.
+        # The query returns only the path from receiver to sender, so add the closing transfer.
         "accounts": [sender] + path["accounts"],
         "amounts": path["amounts"],
         "hops": path["hops"] + 1,
@@ -350,12 +211,7 @@ def _as_ring(sender: str, receiver: str, at: str, path: dict) -> dict:
 
 
 def ring_summary(account: str) -> dict:
-    """
-    One paragraph an analyst — or an agent — can act on.
-
-    This is the whole reason the graph store is here. A model says "0.94", and there is nothing
-    to file. This says what happened.
-    """
+    """Return the rings and chains through an account, with a plain-English summary."""
     cycles = cycles_through(account, limit=5)
     chains = layering_chains(account, limit=5)
 
@@ -368,10 +224,7 @@ def ring_summary(account: str) -> dict:
 
 
 def _narrate(account: str, cycles: list[dict], chains: list[dict]) -> str:
-    """
-    English, from the graph. Not from a language model — this is the EVIDENCE the language model
-    would be given, and it has to be true before anything is asked to write about it.
-    """
+    """Describe the best ring and the fastest chain, using only values from the graph."""
     if not cycles and not chains:
         return f"{account} sits on no ring or layering chain within the last {WINDOW_DAYS} days."
 

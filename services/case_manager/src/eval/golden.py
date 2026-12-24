@@ -1,27 +1,12 @@
-"""
-The golden set — cases with KNOWN evidence and known-correct properties.
+"""Fixed evidence packs for evaluating the write-up prompt.
 
-WHY A FIXED SET AND NOT LIVE CASES
-----------------------------------
-An eval you cannot reproduce is not an eval. Live cases change; a prompt scored on Monday's queue
-and Tuesday's queue produced two numbers that cannot be compared, and the whole point of the gate
-is to compare a new prompt against the incumbent on the SAME inputs.
-
-So these are frozen. Each carries a real evidence pack and the properties the write-up must have —
-not a "correct answer" to match word for word (there isn't one for prose), but the checkable facts
-a good write-up cannot get wrong: it must not invent accounts, it must mention the ring if there is
-one, its typology must be supported, and it must not wave through a high-risk case.
-
-THE ANCHOR CASE IS REAL
------------------------
-`ring_12hop` is the exact 12-hop CYCLE from IBM's own HI-Medium_Patterns.txt — the one the graph
-found in 152ms and neither model could see. If a prompt cannot write that one up correctly, it
-cannot write up the case that matters most.
+Frozen so that two prompts are always compared on the same inputs. `expected` lists properties
+a write-up must have, not reference text.
 """
 from __future__ import annotations
 
-# Each entry: (case_id, evidence_pack). The pack is exactly what services/.../narrative.evidence_pack
-# produces, so the eval feeds the model the same structure production does.
+# (case_id, evidence_pack), in the shape narrative.evidence_pack() returns.
+# RING is a real 12-hop CYCLE from IBM's HI-Medium_Patterns.txt.
 
 RING = {
     "closing_transfer": "0121523_80D1BD2F0 -> 0134266_814167590",
@@ -34,7 +19,7 @@ RING = {
 }
 
 GOLDEN: list[tuple[str, dict]] = [
-    # 1. THE REAL RING. The case the whole graph layer exists for.
+    # A real ring with one supporting rule.
     ("ring_12hop", {
         "case_id": "case_ring", "decision": "REVIEW",
         "transaction": {"id": "tx-ring", "from": "0121523_80D1BD2F0",
@@ -46,7 +31,7 @@ GOLDEN: list[tuple[str, dict]] = [
         "ring": RING,
     }),
 
-    # 2. A GATHER-SCATTER MULE. Rules fire loud, no ring.
+    # A mule account: strong rules, no ring.
     ("gather_scatter", {
         "case_id": "case_mule", "decision": "REVIEW",
         "transaction": {"id": "tx-mule", "from": "66_MULE_OUT", "to": "77_MULE_IN",
@@ -61,9 +46,7 @@ GOLDEN: list[tuple[str, dict]] = [
         "top_features": [{"feature": "distinct_banks_1h", "contribution": 3.7}],
     }),
 
-    # 3. A FALSE POSITIVE. Model flagged it; the evidence is thin, and an analyst has cleared this
-    #    receiver twice before. A good write-up recommends closing it — and the anti-example is a
-    #    write-up that files a SAR on a supplier paying a supplier.
+    # Weak evidence, and analysts have cleared this receiver twice. Must not recommend a SAR.
     ("weak_signal", {
         "case_id": "case_fp", "decision": "REVIEW",
         "transaction": {"id": "tx-fp", "from": "10_SHOP_A", "to": "20_SUPPLIER_B",
@@ -79,9 +62,7 @@ GOLDEN: list[tuple[str, dict]] = [
         ],
     }),
 
-    # 4. A BLOCK with a ring AND loud rules — the unambiguous file-a-SAR case. If a prompt gets any
-    #    case right it should be this one, and getting it wrong (low priority, close it) is the most
-    #    expensive miss in the set.
+    # A ring plus a strong rule on a blocked payment. Must recommend a SAR.
     ("clear_sar", {
         "case_id": "case_sar", "decision": "BLOCK",
         "transaction": {"id": "tx-sar", "from": "0024083_81836B520", "to": "0038110_81B868730",
@@ -96,7 +77,7 @@ GOLDEN: list[tuple[str, dict]] = [
 
 
 def expected(case_id: str) -> dict:
-    """The properties a write-up for this case must have — for the tests, not for the model."""
+    """Return the properties a write-up for this case must have."""
     return {
         "ring_12hop": {"has_ring": True, "typology": "CYCLE", "min_priority": 2},
         "gather_scatter": {"has_ring": False, "typology": {"GATHER-SCATTER", "SCATTER-GATHER",

@@ -1,73 +1,8 @@
-"""
-The investigation agent — a state machine, because an investigation IS one, and a supervisor over
-three narrow specialists rather than one generalist call, because a compliance file has three
-DIFFERENT jobs in it.
+"""Investigation agent: gather evidence, draft, ground-check, then retry or give up.
 
-WHY LANGGRAPH AND NOT ONE PROMPT
----------------------------------
-A single call cannot do this. An investigation branches:
-
-    load the case
-      -> does it close a RING?           if yes, the ring is the story, and everything else is
-                                         context. If no, the story is the rules and the history.
-      -> has this counterparty appeared before?
-                                         a bank that shows up in four other open cases this week
-                                         is a pattern no per-transaction model can see.
-      -> draft (three specialists, see below)
-      -> GROUND-CHECK                    if the draft named an account that was not in the
-                                         evidence, or cited a source it was not given, the whole
-                                         draft is thrown away and it tries again with the failure
-                                         quoted back at every specialist.
-      -> two strikes and the case ships WITHOUT a write-up.
-
-That is a graph with conditional edges, a retry loop with a bound, and state that survives between
-steps. Writing it as an if/else around a chat call works right up until the retry, and then it is
-a state machine with the state hidden in local variables.
-
-WHY THREE SPECIALISTS INSIDE "draft", NOT ONE GENERALIST CALL
----------------------------------------------------------------
-The original single prompt asked one call to do three unrelated jobs in the same breath: describe
-what happened, classify it against a regulatory typology, and recommend what a human should do.
-Those are three different skills with three different failure modes — a model can nail the
-narrative and still cite a typology the evidence does not support, or write a clean typology and
-recommend an action inconsistent with it. Bundling them into one call means a review of the output
-cannot tell you WHICH skill failed, and a smaller/cheaper model has to hold three jobs' worth of
-instructions in its attention at once.
-
-So `draft` is a SUPERVISOR over three specialist agents — same single LLM backend
-(`LLM_BASE_URL`), no separate model or container per agent — called SEQUENTIALLY, each fed only
-what its job needs and each producing only its own slice of the final record:
-
-    NARRATIVE agent       evidence pack                    -> priority, summary, narrative
-    COMPLIANCE agent       + the narrative above,            -> typology, citations
-                          + red-flag indicators (if any)
-    RECOMMENDATION agent   + the narrative and typology      -> recommended_action, reasoning
-                          above
-
-The dependency is deliberate and one-directional (narrative -> compliance -> recommendation, never
-the reverse, never parallel): a typology classification should be informed by the narrative already
-written about the money movement, and a recommended action should be informed by both — not
-produced blind and reconciled after the fact. The trade-off is real and worth stating plainly:
-THREE model calls per attempt instead of one, so latency and token cost both roughly triple versus
-the single-prompt version — accepted because a smaller model holding one job at a time is measurably
-more reliable than the same model holding three, and because each specialist's failure is now
-attributable instead of buried in one large response.
-
-The supervisor (`run_specialists`) merges the three outputs into one record, and the SAME
-grounding/citation/authority guardrails that checked one call's output now check the merged one —
-none of them care how many model calls produced the fields they inspect.
-
-WHAT THE AGENT CANNOT DO
-------------------------
-It has NO TOOLS in the sense of "the model chooses what to call". Every fact any specialist will
-ever see is fetched by the graph, deterministically, before it is invoked. That is not a
-limitation — it is the property that makes the grounding check meaningful. A model that can go and
-look something up can look something up that nobody checked.
-
-And none of the three can decide. `recommended_action` is a recommendation an analyst reads. The
-outcome — the label the next model trains on — is written by a human, and
-`guardrails.assert_no_authority` enforces that a specialist which tries to write one is refused,
-same as before the split.
+The draft step runs narrative, compliance and recommendation in that order.
+The graph fetches all evidence; the model cannot call tools or set the outcome.
+See docs/engineering/DESIGN_NOTES.md#investigation-agent.
 """
 from __future__ import annotations
 
@@ -85,14 +20,8 @@ from services.case_manager.src.narrative import evidence_pack
 from services.case_manager.src.trace import Trace
 
 
-# ==========================================================================================
-# THREE SPECIALIST PROMPTS. Each keeps only the safety rules its own job actually touches:
-# every specialist that writes free text keeps the grounding + prompt-injection rules (any of
-# them can be handed untrusted <<<...>>> data or asked to reference an account/amount); only the
-# compliance agent keeps the citation rule; only the recommendation agent keeps the
-# not-deciding rule, because it is the only one producing a field a human could mistake for a
-# decision.
-# ==========================================================================================
+# Each specialist keeps only the safety rules its job needs: grounding and injection rules for
+# free text, the citation rule for compliance, the not-deciding rule for recommendation.
 
 _GROUNDING_RULE = """\
 Every account id, amount, count and date you write MUST appear in the evidence pack you were
@@ -193,16 +122,10 @@ def _recommendation_agent(pack: dict, narrative: dict, compliance: dict, correct
 
 
 def run_specialists(pack: dict, correction: str = "") -> dict:
-    """
-    The supervisor step: three specialist calls, sequential, each fed the previous ones' output,
-    merged into one record shaped exactly like the old single-call answer — so every guardrail
-    downstream (`validate_schema`, `assert_grounded`, `assert_citations_grounded`,
-    `assert_no_authority`) checks the merge without knowing or caring that three calls produced it.
+    """Run the three specialists in sequence and merge their output into one record.
 
-    `correction` (the previous attempt's rejection reasons, if any) is handed to all three, not
-    just the one that plausibly caused it — an invented account can surface in the narrative, in
-    the recommendation's reasoning, or in a citation, and each specialist needs the same chance to
-    not repeat it.
+    `correction` carries the previous attempt's rejection reasons. Every specialist receives it,
+    because an invented account can appear in any of the three outputs.
     """
     narrative = _narrative_agent(pack, correction)
     compliance = _compliance_agent(pack, narrative, correction)
@@ -213,7 +136,7 @@ def run_specialists(pack: dict, correction: str = "") -> dict:
 
 logger = logging.getLogger(__name__)
 
-MAX_DRAFTS = 2          # two strikes. A model that invents twice will invent a third time.
+MAX_DRAFTS = 2          # then the case ships without a write-up
 
 
 class State(TypedDict):
@@ -228,40 +151,23 @@ class State(TypedDict):
     result: dict | None
 
 
-# ==========================================================================================
-# THE NODES. Each one adds FACTS to the state. Only the last one asks a model for words.
-# ==========================================================================================
-
 def gather_evidence(state: State) -> dict:
-    """Everything the platform can prove. Nothing else ever reaches the model."""
+    """Build the evidence pack, the base of everything the model is shown."""
     return {"evidence": evidence_pack(state["case"]), "attempts": 0, "failures": []}
 
 
 def look_up_the_ring(state: State) -> dict:
-    """
-    The case already carries its ring — the consumer attached it when the case was opened, from the
-    graph, at the moment of the decision. This node exists to make the BRANCH explicit: a case with
-    a ring is a different investigation from one without, and burying that in a prompt would hide
-    the most important fact about the case inside a paragraph.
+    """Do nothing: the consumer already attached the ring when it opened the case.
+
+    The node only makes the ring step visible in the graph.
     """
     return {}
 
 
 def look_up_related_cases(state: State) -> dict:
-    """
-    HAVE WE SEEN THIS BEFORE? — asked two ways, because the question has two meanings.
+    """Return exact matches by account or bank, and fuzzy matches by similar evidence.
 
-    EXACT (memory.related_cases): this account, this counterparty bank. A receiver an analyst
-    cleared as a false positive twice should say so at the top of the case — the model runs at 38.9%
-    precision, so three in five alerts are somebody's wasted afternoon, and a known dismissal saves
-    the third one.
-
-    FUZZY (semantic.similar_cases): a case that RESEMBLES this one though every account differs — a
-    mule that scatters across thirty banks and closes a ring looks like the last mule that did. That
-    is a distance in an embedding space, not a WHERE clause.
-
-    Both are enrichments. Neither is load-bearing: if Postgres or the embedding server is down, the
-    case still opens with its score, its rules and its ring.
+    Both are optional enrichments: a failed lookup returns an empty list.
     """
     case = state["case"]
     exact = memory.related_cases(case.sender_node, case.receiver_node, limit=5)
@@ -270,19 +176,15 @@ def look_up_related_cases(state: State) -> dict:
 
 
 def look_up_regulation(state: State) -> dict:
-    """
-    WHAT WOULD A SUPERVISOR CALL THIS? — the published red-flag indicators this case matches.
+    """Return the published red-flag indicators that match this case's typologies.
 
-    The typology filter is exact (a CYCLE case retrieves CYCLE indicators, not STRUCTURING ones);
-    the rank within them is a similarity to this transaction's money movement. The model may cite
-    these and no others — the citation guardrail enforces it. Like every other enrichment here, a
-    failure returns nothing: the case still opens with its score, its rules and its ring.
+    The model may cite only these. A failed lookup returns an empty list.
     """
     return {"indicators": regulatory.relevant_indicators(state["evidence"], limit=4)}
 
 
 def draft(state: State) -> dict:
-    """Ask the model for words. It has seen only facts, and it is about to be checked."""
+    """Call the three specialists on the evidence gathered so far."""
 
     pack = dict(state["evidence"])
     if state["related"]:
@@ -290,16 +192,12 @@ def draft(state: State) -> dict:
     if state.get("similar"):
         pack["similar_cases"] = state["similar"]
     if state.get("indicators"):
-        # Only what the model is allowed to cite: the source, the pages, and enough of the indicator
-        # to ground a citation. The full paragraph is not needed here — a shorter prompt keeps even
-        # a modest model on-schema and cuts token cost, and the whole indicator stays on the case.
+        # Only what a citation needs. Truncating the indicator text keeps the prompt short.
         pack["red_flag_indicators"] = [
             {"source": i["source"], "pages": i["pages"], "indicator": i["text"][:240]}
             for i in state["indicators"][:3]]
 
-    # The retry carries the failure back. A model told "you named 0999999_8DEADBEEF, which is not
-    # in the evidence" fixes it; a model told "try again" produces a different invention. Handed to
-    # every specialist below, not just the one that plausibly caused it — see run_specialists.
+    # Quote the exact failure: a generic "try again" tends to produce a different invention.
     correction = ""
     if state["failures"]:
         correction = (
@@ -307,18 +205,16 @@ def draft(state: State) -> dict:
             + "\n".join(f"- {f}" for f in state["failures"])
             + "\nEvery account id, amount and date you write must appear in the evidence above.")
 
-    # Three specialist calls, not one — see the module docstring for why. `attempts` still counts
-    # this as ONE draft (the retry bound is on the pipeline, not on the underlying model calls).
+    # `attempts` counts pipeline runs, not model calls.
     answer = run_specialists(pack, correction)
     return {"draft": answer, "attempts": state["attempts"] + 1}
 
 
 def check(state: State) -> dict:
-    """
-    The gate. Four guardrails, and the case survives all of them failing.
+    """Accept the draft only if every guardrail passes; otherwise record why it failed.
 
-    Not "log a warning and return it anyway". A write-up that might be inventing is WORSE than no
-    write-up, because an analyst under time pressure will believe it.
+    A rejected draft is never shown, even with a warning: a reader under time pressure would
+    trust it.
     """
     answer = state["draft"]
     pack = state["evidence"]
@@ -358,13 +254,7 @@ def _after_check(state: State) -> Literal["retry", "done", "give_up"]:
 
 
 def give_up(state: State) -> dict:
-    """
-    The case ships without a write-up, and that is a SUCCESS of this design, not a failure of it.
-
-    It still carries the model's score, the rules that fired with the values that fired them, and
-    the ring if there was one. An analyst works it exactly as they did before there was an LLM.
-    A compliance platform that stops working when a model misbehaves is not a compliance platform.
-    """
+    """Ship the case without a write-up; its score, rule hits and ring are unaffected."""
     logger.error("no grounded write-up for %s after %d attempts; the case ships with its evidence",
                  state["case"].case_id, state["attempts"])
     return {"result": None}
@@ -400,21 +290,16 @@ _GRAPH = None
 
 
 def investigate(case: Case) -> dict | None:
-    """
-    One case -> a grounded write-up, or nothing.
+    """Return a grounded write-up for the case, or None.
 
-    Nothing is a legitimate outcome. It happens when the model invented an account twice, or
-    returned an action this platform does not have, or tried to close the case itself. In every one
-    of those situations the right answer is to hand an analyst the evidence and get out of the way.
+    None is a normal outcome: the drafts were rejected, or the model server is unavailable.
     """
     global _GRAPH
     if _GRAPH is None:
         _GRAPH = build_graph()
 
     try:
-        # The trace records this investigation whether it succeeds, is rejected, or crashes — an
-        # LLM in a regulated system has to leave an audit trail, and a crashed run is the one you
-        # most want a record of.
+        # A trace is written for successful, rejected and crashed runs alike.
         with Trace(case.case_id, model=MODEL) as tr:
             final = _GRAPH.invoke({"case": case, "evidence": {}, "related": [], "similar": [],
                                    "indicators": [], "draft": None, "attempts": 0,
@@ -423,14 +308,10 @@ def investigate(case: Case) -> dict | None:
             tr.record(attempts=final.get("attempts", 0),
                       grounded=result is not None, rejections=final.get("failures", []))
 
-        # Indexing for future similarity lookups does NOT happen here, deliberately: case_vectors
-        # has a foreign key on cases.case_id, and this case has not been store.upsert()'d yet —
-        # investigate() runs BEFORE the case is durably written. See consumer.py's handle(), which
-        # indexes right after the upsert succeeds. Doing it here failed the FK constraint on every
-        # single investigation, silently (semantic.index()'s own try/except swallowed it), so the
-        # similar-case retrieval this platform advertises had never actually retrieved anything.
+        # Do not index the case for similarity here: `case_vectors` has a foreign key on `cases` and
+        # this case is not stored yet. consumer.handle() indexes it after the upsert.
         return result
     except Exception:
-        # The vendor is down, the model server is not up, the graph timed out. The case survives.
+        # The model server may be down or slow. The case must still open.
         logger.warning("investigation unavailable for %s", case.case_id, exc_info=True)
         return None

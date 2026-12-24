@@ -1,27 +1,7 @@
-"""
-LLM observability — a structured trace per investigation, without a vendor.
+"""Record one trace per LLM investigation: a Postgres row plus Prometheus metrics.
 
-WHY NOT LANGFUSE / PHOENIX
---------------------------
-They are good, and they are another hosted (or self-hosted-heavy) service, and — the same reason
-the model is self-hosted — an investigation trace carries the evidence: account ids, amounts, the
-ring. Shipping that to a third-party observability SaaS is the same cross-border transfer of
-customer data the whole self-hosted stack exists to avoid.
-
-So a trace is a row in Postgres and a set of Prometheus counters. Everything a hiring manager wants
-to see from "LLM observability" — token cost per case, latency distribution, retry rate, the
-grounding-failure rate — is answerable from those two, and none of it leaves the network.
-
-WHAT A TRACE ANSWERS
---------------------
-    "why did this case take four seconds"      -> the per-node timings
-    "how often does the model invent an account" -> the retry / ungrounded rate
-    "what is this costing"                       -> tokens per case x the model's price
-    "did the write-up on THIS case get grounded" -> the trace row, kept, auditable
-
-The last one matters most: a compliance write-up that reached a file should be reconstructable —
-which model, which prompt version, how many attempts, what it was grounded against. That is not
-observability for its own sake; it is the audit trail an LLM in a regulated system has to have.
+Kept in our own database because rejected drafts can quote customer data. Each row stores the
+model, prompt version, attempts, latency and rejection reasons.
 """
 from __future__ import annotations
 
@@ -73,13 +53,11 @@ def init_schema(dsn: str | None = None) -> None:
 
 
 class Trace:
-    """
-    One investigation, timed and recorded. A context manager so the latency is captured even when
-    the investigation raises — a crashed investigation is exactly the one you want a trace of.
+    """Time one investigation and record it, even if it raises.
 
-        with Trace(case_id) as t:
-            ... run the agent ...
-            t.record(attempts=2, grounded=True, rejections=[...])
+        with Trace(case_id, model=MODEL) as t:
+            ...
+            t.record(attempts=2, grounded=True, rejections=[])
     """
 
     def __init__(self, case_id: str, model: str):
@@ -108,8 +86,6 @@ class Trace:
         outcome = "error" if exc_type else ("grounded" if self.grounded else "ungrounded")
         INVESTIGATIONS.labels(outcome=outcome).inc()
 
-        # The trace is written whether the investigation succeeded, was rejected, or crashed. A
-        # compliance write-up that reached a file must be reconstructable; so must one that did not.
         row = {"case_id": self.case_id, "model": self.model, "prompt_version": PROMPT_VERSION,
                "attempts": self.attempts, "grounded": self.grounded,
                "rejections": self.rejections, "latency_ms": latency_ms}
@@ -123,7 +99,7 @@ class Trace:
                     {**row, "rejections": json.dumps(self.rejections)})
                 conn.commit()
         except Exception:
-            # Never let recording a trace break the investigation it is tracing.
+            # A failed trace write must not fail the investigation.
             logger.info("trace for %s (not persisted): %s", self.case_id, json.dumps(row))
 
         return False        # do not suppress an exception from the investigation

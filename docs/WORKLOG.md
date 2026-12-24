@@ -4,6 +4,39 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Dọn comment, bước 1: `services/case_manager`
+
+**Đã làm**
+- Viết lại comment và docstring ở 20 file. Trong 18 file Python: từ 1.272 dòng còn 357.
+- Lý do thiết kế và số đo cũ chuyển sang [DESIGN_NOTES.md](engineering/DESIGN_NOTES.md).
+
+**Quyết định**
+- Không sửa chú thích nằm **trong chuỗi** SQL và Cypher, vì chúng được gửi tới cơ sở dữ liệu lúc chạy. Một vài chỗ còn giọng cũ, ví dụ `store.SCHEMA`.
+- Docstring của endpoint viết cho người gọi API, vì chúng hiện ở trang `/docs`.
+
+**Comment cũ nói sai, đã sửa**
+- `guardrails.py`: nói phần LLM không được import kho vụ việc. Thực tế `agent.py` dùng `memory.py` và `semantic.py`, cả hai đều import `store`.
+- `agent.py`: nói bước `ring` tạo nhánh xử lý riêng. Thực tế bước này không làm gì và không có nhánh.
+- `memory.py`: nói nơi gọi có quét ghi chú của điều tra viên. Thực tế ghi chú không được lấy ra, và `scan_untrusted`, `fence` chỉ có test gọi.
+
+**Phát hiện, chưa sửa**
+- `consumer.py`, nhánh lỗi trong `main()`: mở vụ việc thất bại thì không commit offset, nhưng vòng lặp đọc tiếp. Sự kiện sau thành công sẽ commit offset cao hơn, nên **sự kiện hỏng bị bỏ qua luôn**. Mới đọc code, chưa chạy thử.
+- `llm.py`: bộ đếm `llm_ungrounded_total` không được tăng ở đâu, nên cảnh báo dựa vào nó sẽ không bao giờ kêu.
+- `api.py`, `/accounts/{node}/rings`: nhận `max_hops` và `window_days` nhưng không dùng.
+- `graph.py`: giới hạn tài khoản trung tâm chỉ áp dụng từ bước thứ hai, không áp dụng ở bước đầu.
+- Cổng mặc định lệch nhau: `api.py` là 8003, Dockerfile là 8002.
+- `data/regulatory/chunks.jsonl` không có trong repo, nên phần trích dẫn quy định không có dữ liệu và Dockerfile không build được.
+
+**Kiểm tra**
+- So cú pháp sau khi bỏ comment và docstring: 20 file, không khác. Chỉ thị `noqa` còn nguyên.
+- `pytest tests/unit`: 394 đạt, 28 hỏng, 26 bỏ qua. Từng test trùng với mốc.
+- Chưa chạy với Postgres, Neo4j hay model thật.
+
+**Còn lại**
+- Chủ repo xem giọng văn rồi mới làm bước 2–6.
+
+---
+
 ## 2026-12-24 · Dọn comment, bước 0: chuẩn bị
 
 **Đã làm**
@@ -16,7 +49,8 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 **Kiểm tra**
 - Mốc test trước khi sửa (`pytest tests/unit`, Python 3.10, 12 phút 18 giây): **394 đạt, 28 hỏng, 26 bỏ qua**.
-- 28 test hỏng **có sẵn từ trước**, chưa tìm nguyên nhân: `test_gold_features` 10, `test_cycle_features` 7, `test_account_edges` 4, `test_gold_incremental` 2, `test_packaging` 2, `test_velocity_parity` 2, `test_shared_network_names` 1.
+- 28 test hỏng **có sẵn từ trước**: `test_gold_features` 10, `test_cycle_features` 7, `test_account_edges` 4, `test_gold_incremental` 2, `test_packaging` 2, `test_velocity_parity` 2, `test_shared_network_names` 1.
+- Ba test có nguyên nhân rõ: `deepeval` thiếu trong requirements của case_manager, `anyio` lệch giữa requirements và pyproject, repo không có file `.env`. 25 test còn lại đều thuộc nhóm Spark; mới xem một test, lỗi từ phía Java, chưa rõ gốc.
 
 **Còn lại**
 - 28 test hỏng cần xử lý trong task dựng nền chạy được.

@@ -1,27 +1,7 @@
-"""
-The model call — self-hosted, measured, and told it has no authority.
+"""Client for the self-hosted, OpenAI-compatible model server.
 
-WHY AN OPENAI-COMPATIBLE ENDPOINT AND NOT A VENDOR SDK
--------------------------------------------------------
-The evidence pack carries account identifiers, amounts, timestamps and a money-flow path. In a real
-institution that is customer data under GDPR and under every banking-secrecy regime there is.
-Posting it to a third-party inference API is a cross-border transfer to a processor the bank has
-not contracted, and no clause in a vendor's terms changes what it is.
-
-So the model runs inside the same network as the case store. Ollama, vLLM, TGI and llama.cpp all
-speak one wire protocol, so this file talks to `LLM_BASE_URL` and does not know which of them is
-answering:
-
-    development   Ollama, CPU, a 7B model quantised to 4 bits   ~5-10 tok/s
-    production    vLLM, one GPU, the same model unquantised     ~500 tok/s, batched
-
-
-WHAT IS MEASURED, AND WHY THAT ONE THING
------------------------------------------
-Tokens and latency are worth counting. `LLM_UNGROUNDED` is worth PAGING on. A model that has begun
-inventing account identifiers is a model writing regulatory reports about people who did nothing,
-and it will do it fluently, at normal latency, with a plausible confidence — which is every silent
-failure this platform has already suffered, wearing a new hat.
+The model must run inside our own network, because evidence packs contain customer data.
+Any server that speaks the same protocol works: Ollama in development, vLLM in production.
 """
 from __future__ import annotations
 
@@ -45,11 +25,8 @@ LLM_TOKENS = Counter("llm_tokens_total", "Tokens", ["direction"])
 LLM_LATENCY = Histogram("llm_latency_seconds", "Model latency",
                         buckets=(1, 5, 10, 30, 60, 120, 300))
 
-# THE COUNTER THAT PAGES.
-#
-# A model that names an account which was not in the evidence is a model writing a regulatory
-# report about someone who did nothing. It does it fluently, at normal latency, and no exception is
-# raised anywhere — which is the signature of every failure that has cost this platform anything.
+# Meant for paging, because an ungrounded draft raises no exception and has normal latency.
+# Nothing increments this counter yet.
 LLM_UNGROUNDED = Counter("llm_ungrounded_total",
                          "Drafts discarded because the model named a fact not in the evidence")
 
@@ -128,17 +105,16 @@ and even then contains ONLY sources from that section — for example, if the pa
 
 
 def _client():
-    """The chat/generation client — points at whatever answers BASE_URL (vLLM in prod, Ollama dev)."""
+    """Return the chat client for `BASE_URL`."""
     from openai import OpenAI
 
-    # `api_key` is required by the SDK and ignored by every self-hosted server. There is no key,
-    # because there is no vendor.
+    # The SDK requires `api_key`; self-hosted servers ignore it.
     return OpenAI(base_url=BASE_URL, api_key=os.getenv("LLM_API_KEY", "not-needed"),
                   timeout=TIMEOUT, max_retries=1)
 
 
 def _embed_client():
-    """The embedding client — separate endpoint in prod (see EMBED_BASE_URL above)."""
+    """Return the embedding client, which may use a different server from chat."""
     from openai import OpenAI
 
     return OpenAI(base_url=EMBED_BASE_URL, api_key=os.getenv("LLM_API_KEY", "not-needed"),
@@ -146,18 +122,12 @@ def _embed_client():
 
 
 def complete(user_content: str) -> dict:
-    """The write-up call. The AML system prompt, and the grounding rules that go with it."""
+    """Call the model with the single-prompt analyst instructions in `SYSTEM`."""
     return complete_with(SYSTEM, user_content)
 
 
 def complete_with(system: str, user_content: str) -> dict:
-    """
-    One call with an explicit system prompt. JSON out, or an exception — never a shrug.
-
-    The eval judge uses a DIFFERENT system prompt from the analyst write-up (it grades clarity, it
-    does not investigate), so the prompt is a parameter. Both paths share the same client, the same
-    metrics, and the same JSON discipline.
-    """
+    """Call the model with the given system prompt. Return parsed JSON, or raise."""
     started = time.time()
     try:
         response = _client().chat.completions.create(

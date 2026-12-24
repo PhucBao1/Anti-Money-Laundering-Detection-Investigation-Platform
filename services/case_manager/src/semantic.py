@@ -1,40 +1,8 @@
-"""
-"Have we seen something LIKE this?" — the one memory question that is genuinely fuzzy.
+"""Find past cases whose evidence resembles this one, using pgvector.
 
-WHERE THE LINE IS
------------------
-Memory answers three questions, and only ONE of them is semantic:
-
-    this ACCOUNT, in another case        -> equality on an indexed column (memory.related_cases)
-    this COUNTERPARTY BANK, across cases -> a GROUP BY                    (memory.related_cases)
-    a case that FEELS like this one      -> vector similarity            <- HERE
-
-The first two are exact, and answering them with a vector search would be slower and approximate.
-This module is for the third: a mule that scatters across thirty banks and closes a ring looks like
-another mule that scatters across thirty banks and closes a ring, even though every account id is
-different. That resemblance is not a WHERE clause — it is a distance in an embedding space.
-
-WHAT IS EMBEDDED, AND WHY NOT THE NARRATIVE
--------------------------------------------
-A DETERMINISTIC rendering of the EVIDENCE, not the LLM's narrative. The narrative is generated,
-sometimes discarded (when the model invents), and would make the retrieval index depend on the
-model's mood. The evidence — typology, which rules fired, whether a ring closed, the amount bucket
-— is a fact, and two cases with the same facts should retrieve each other whether or not either has
-a write-up yet.
-
-WHY THIS IS GraphRAG DONE HONESTLY
-----------------------------------
-The exact question ("does this transfer close a ring") is a Cypher traversal — precise, not fuzzy,
-and answered in the graph layer. The fuzzy question ("what does this resemble") is a vector search.
-Using vector similarity for the exact question would approximate an answer that was exact; using it
-for the fuzzy one is what it is for. Both feed the same grounded LLM. That is retrieval-augmented
-generation over a graph, with each retrieval using the tool that fits its question.
-
-EVERYTHING HERE DEGRADES TO NOTHING
------------------------------------
-No pgvector extension, no embedding server, a failed query: the case still opens with its score,
-its rules and its ring. Similar-case retrieval makes an analyst faster; it is not load-bearing, and
-a compliance platform that stops working when a similarity search does is not a compliance platform.
+Embeds the deterministic evidence, not the generated narrative, so results do not depend on the
+model. Exact account and bank lookups belong in memory.py.
+Optional: without pgvector or an embedding server, lookups return nothing.
 """
 from __future__ import annotations
 
@@ -45,15 +13,10 @@ from services.case_manager.src.store import connect
 
 logger = logging.getLogger(__name__)
 
-# nomic-embed-text via the same self-hosted OpenAI-compatible endpoint the write-up uses. The data
-# never leaves the network — an evidence pack is customer data, and a hosted embedding API is a
-# cross-border transfer of it just as much as a hosted chat API is.
+# Must be self-hosted, like the chat model: evidence is customer data.
 EMBED_MODEL = os.getenv("LLM_EMBED_MODEL", "nomic-embed-text")
 EMBED_DIM = int(os.getenv("LLM_EMBED_DIM", "768"))
 
-# The cases Postgres must run the `pgvector/pgvector:pg16` image (or have the extension installed)
-# for this tier to work. If it does not, init_schema below skips cleanly and the platform runs
-# without similar-case retrieval — the exact tier (memory.py) does not need it.
 
 
 DDL = """
@@ -74,7 +37,7 @@ CREATE INDEX IF NOT EXISTS case_vectors_ann
 
 
 def init_schema(dsn: str | None = None) -> None:
-    """Idempotent. Skips cleanly if pgvector is not installed — the platform runs without it."""
+    """Create the vector table if pgvector is available; otherwise log a warning."""
     try:
         with connect(dsn) as conn, conn.cursor() as cur:
             cur.execute(DDL % {"dim": EMBED_DIM})
@@ -84,13 +47,10 @@ def init_schema(dsn: str | None = None) -> None:
 
 
 def render(pack: dict) -> str:
-    """
-    The evidence, as a stable sentence — the thing that gets embedded.
+    """Return the evidence as one stable sentence for embedding.
 
-    Deterministic and FACT-ONLY. Amounts are bucketed to orders of magnitude, because "a ~100k
-    transfer" and "a ~120k transfer" should embed close, and the exact figure is noise for
-    similarity. Account ids are deliberately EXCLUDED: the point of this tier is to find cases that
-    resemble each other DESPITE different accounts.
+    Amounts are reduced to an order of magnitude and account ids are left out, so cases with
+    different accounts can still match.
     """
     import math
 
@@ -126,7 +86,7 @@ def _embed(text: str) -> list[float]:
 
 
 def index(case_id: str, pack: dict, dsn: str | None = None) -> bool:
-    """Embed a case's evidence and store it. Best-effort — a failure loses a retrieval, not a case."""
+    """Embed and store the case's evidence. Return False on failure instead of raising."""
     try:
         vector = _embed(render(pack))
         with connect(dsn) as conn, conn.cursor() as cur:
@@ -142,13 +102,7 @@ def index(case_id: str, pack: dict, dsn: str | None = None) -> bool:
 
 
 def similar_cases(pack: dict, limit: int = 5, dsn: str | None = None) -> list[dict]:
-    """
-    The k cases whose EVIDENCE most resembles this one — with what the analyst concluded on each.
-
-    A resemblance is a lead, not a verdict. "Three cases that looked like this were confirmed
-    laundering" is worth putting in front of an analyst; "and two were false positives" is worth
-    just as much, and stops a third analyst re-deriving the same dismissal.
-    """
+    """Return the past cases with the most similar evidence, with their analyst outcomes."""
     try:
         vector = _embed(render(pack))
     except Exception:

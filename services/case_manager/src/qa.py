@@ -1,12 +1,7 @@
-"""
-Free-form Q&A over one case — an analyst types a question, gets an answer grounded ONLY in the
-case's evidence pack.
+"""Answer an analyst's question about one case, using only that case's evidence.
 
-A DIFFERENT capability from agent.py's investigate(): that produces one fixed structured write-up
-per case, automatically, the moment a REVIEW/BLOCK decision arrives — no one asks for it. This
-answers whatever an analyst actually types, on demand, over the SAME evidence and the SAME
-grounding guardrail, because "why was this flagged" deserves the same anti-hallucination guarantee
-as the write-up that already exists.
+Separate from agent.py, which writes one report per case automatically. Both apply the same
+grounding and citation checks.
 """
 from __future__ import annotations
 
@@ -20,7 +15,7 @@ from services.case_manager.src.narrative import evidence_pack
 
 logger = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 2  # same shape as agent.py's MAX_DRAFTS: one correction, then a refusal
+MAX_ATTEMPTS = 2  # one correction, then a refusal
 
 _VIETNAMESE_DIACRITICS = re.compile(
     "[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡ"
@@ -88,12 +83,9 @@ evidence pack, and even then contains ONLY sources from that section."""
 
 
 def ask(case: Case, question: str) -> dict:
-    """
-    One question, one grounded answer — or a refusal, never an invention.
+    """Return a grounded answer, or a refusal after `MAX_ATTEMPTS` rejected drafts.
 
-    MAX_ATTEMPTS=2, same reasoning as investigate(): a model that names an invented account gets
-    ONE correction naming exactly what it invented; a second failure ships a refusal instead of a
-    third guess.
+    Each retry tells the model exactly what was wrong with its previous answer.
     """
     pack = evidence_pack(case)
 

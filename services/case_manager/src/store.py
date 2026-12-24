@@ -1,31 +1,7 @@
-"""
-Where cases live.
+"""Case storage in Postgres.
 
-WHY POSTGRES AND NOT ICEBERG
----------------------------
-The lakehouse is right for the audit trail: `gold.fraud_audit` is append-only, enormous,
-and read in bulk by analytics. Iceberg is built for exactly that.
-
-A case is the opposite workload on every axis:
-
-    read      one case, by id, in milliseconds, because an analyst clicked it
-    write     a small update, when that analyst reaches a conclusion
-    volume    thousands, not tens of millions — only REVIEW and BLOCK open one
-    integrity two analysts must not close the same case with different outcomes
-
-Iceberg answers a point lookup by scanning manifests and rewriting whole data files for a
-one-row update. It is the wrong tool, and forcing it would produce a case queue that is
-slow to read and unsafe to write.
-
-So: Postgres for the operational record. If the cases are ever wanted alongside the
-lakehouse for analytics, they get exported there — that direction is easy, and the
-reverse is not.
-
-IDEMPOTENCY
------------
-Kafka is at-least-once, so the same audit event WILL arrive twice. `case_id` is derived
-from the transaction, and the insert is an UPSERT that leaves an existing case alone. A
-redelivery must never reopen a case an analyst has already closed.
+Postgres rather than Iceberg, because cases need fast point reads and safe single-row updates.
+Inserts are idempotent: Kafka may deliver the same audit event twice.
 """
 from __future__ import annotations
 
@@ -115,12 +91,9 @@ def init_schema(dsn: str = None) -> None:
 
 
 def upsert(case: Case, dsn: str = None) -> bool:
-    """
-    Insert a case, or leave the existing one untouched. Returns True if it was created.
+    """Insert the case if it is new. Return True if a row was created.
 
-    ON CONFLICT DO NOTHING, deliberately. The alternative — updating on conflict — would
-    let a Kafka redelivery overwrite an analyst's conclusion with the platform's original
-    decision, silently discarding the only new information the system ever produces.
+    Uses ON CONFLICT DO NOTHING so a redelivered event cannot overwrite an analyst's verdict.
     """
     with connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(
@@ -152,7 +125,7 @@ def get(case_id: str, dsn: str = None) -> Case | None:
 
 
 def queue(limit: int = 50, status: CaseStatus = CaseStatus.OPEN, dsn: str = None) -> list[Case]:
-    """The analyst queue: riskiest first. What an LLM triage assistant would read."""
+    """Return cases with the given status, highest risk first."""
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
             "SELECT * FROM cases WHERE status = %s ORDER BY risk_score DESC LIMIT %s",
@@ -162,12 +135,9 @@ def queue(limit: int = 50, status: CaseStatus = CaseStatus.OPEN, dsn: str = None
 
 def close(case_id: str, outcome: CaseOutcome, analyst: str,
           notes: str = None, dsn: str = None) -> Case | None:
-    """
-    An analyst reaches a verdict. This is the moment a new fact enters the system.
+    """Record a verdict and return the case, or None if it is missing or already closed.
 
-    Refuses to re-close a closed case: a compliance record that can be rewritten after the
-    fact is not a compliance record, and a label that can change under the model's feet is
-    not a label.
+    A verdict is final because it is both a compliance record and a training label.
     """
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
@@ -185,12 +155,9 @@ def close(case_id: str, outcome: CaseOutcome, analyst: str,
 
 
 def labelled(dsn: str = None) -> list[Case]:
-    """
-    Every case an analyst has closed with a verdict — the labels the next model trains on.
+    """Return cases closed as CONFIRMED or FALSE_POSITIVE, the outcomes usable as labels.
 
-    INCONCLUSIVE is excluded: it means nobody learned anything, and training on it as if it
-    were clean would be inventing a label. ESCALATED is excluded for the opposite reason —
-    it is not yet a verdict.
+    INCONCLUSIVE and ESCALATED are excluded because neither is a verdict.
     """
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(

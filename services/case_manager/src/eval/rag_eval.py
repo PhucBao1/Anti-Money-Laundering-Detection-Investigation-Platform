@@ -1,25 +1,8 @@
-"""
-DeepEval-based eval for the RAG compliance assistant (`services/case_manager/src/qa.py`).
+"""Evaluate the case Q&A prompt (qa.py) on the frozen RAG golden set.
 
-WHY DEEPEVAL HERE AND NOT FOR THE NARRATIVE GOLDEN SET
---------------------------------------------------------
-`eval_gate.py`/`scorer.py` deliberately score the narrative path with hand-written deterministic
-checks, not an LLM judge — that reasoning (see `scorer.py`'s own docstring) does not change here.
-The deterministic checks below run FIRST and decide the gate exactly the same way: an answer that
-names an invented account or cites a source it was not given fails outright, and no relevancy score
-rescues it. DeepEval is used for the one thing this path adds that the narrative path does not
-have — free-form prose grounded in RETRIEVED passages, where "does the answer's claims trace back
-to this specific context" (faithfulness) and "is this an on-topic answer to the question"
-(answer relevancy) are exactly what DeepEval's RAG metrics measure and a regex cannot. It is
-advisory on top of the deterministic gate, the same split `scorer.py` draws for `judge_clarity`.
-
-WHY THE GOLDEN SET IS FROZEN, NOT A LIVE pgvector QUERY
-----------------------------------------------------------
-See `rag_golden.py`'s module docstring — this evaluates the GENERATION step only, against a frozen
-`red_flag_indicators` context, so it needs no Postgres/pgvector and runs anywhere `llm.py`'s
-LLM_BASE_URL is reachable (a Kaggle notebook serving vLLM included).
-
-    python -m services.case_manager.src.eval.rag_eval
+Every case must pass the deterministic checks and reach the DeepEval thresholds.
+Needs a model server at LLM_BASE_URL, but no Postgres or pgvector.
+Run: python -m services.case_manager.src.eval.rag_eval
 """
 from __future__ import annotations
 
@@ -36,12 +19,7 @@ from services.case_manager.src.eval.rag_golden import RAG_GOLDEN, expected
 
 
 class LocalJudge(DeepEvalBaseLLM):
-    """
-    Wraps the same `LLM_BASE_URL` endpoint `llm.py` talks to, so DeepEval's own judge calls never
-    leave the self-hosted network either — no OpenAI API key, no third-party call, same
-    data-residency reasoning as `llm.py`'s module docstring. Whatever is answering (Ollama in dev,
-    vLLM in prod or on Kaggle) grades itself; there is no separate "judge model" to provision.
-    """
+    """Use the self-hosted model as the DeepEval judge, so evidence stays in our network."""
 
     def __init__(self, model_name: str | None = None):
         self._model_name = model_name or os.getenv("LLM_MODEL", "qwen2.5:7b-instruct-q4_K_M")
@@ -67,11 +45,7 @@ class LocalJudge(DeepEvalBaseLLM):
 
 
 def _ask(question: str, pack: dict) -> dict:
-    """
-    The same call `qa.ask()` makes to the model, minus the live `Case`/`regulatory.py` retrieval
-    wrapper — this evaluates generation against an already-frozen pack, exactly the split
-    `rag_golden.py`'s docstring draws between retrieval and generation.
-    """
+    """Call the model as qa.ask() does on its first attempt, but with a frozen evidence pack."""
     from services.case_manager.src.llm import complete_with
     from services.case_manager.src.qa import SYSTEM
 
@@ -82,7 +56,7 @@ def _ask(question: str, pack: dict) -> dict:
 
 
 def run(judge: DeepEvalBaseLLM | None = None) -> dict:
-    """Score every RAG_GOLDEN case. Mirrors `eval_gate.run()`'s shape for the narrative path."""
+    """Score every RAG_GOLDEN case and return the results."""
     judge = judge or LocalJudge()
     metrics = {
         "faithfulness": FaithfulnessMetric(threshold=0.7, model=judge, include_reason=True),
@@ -105,8 +79,7 @@ def run(judge: DeepEvalBaseLLM | None = None) -> dict:
         prose = str(answer.get("answer", ""))
         reasons: list[str] = []
 
-        # Deterministic checks first, same functions qa.py's own request path runs — a write-up
-        # that fails these fails the gate outright; no relevancy score below rescues it.
+        # The same checks qa.py runs on live answers.
         invented = guardrails.assert_grounded(prose, pack)
         if invented:
             reasons.append(f"invented accounts: {invented}")

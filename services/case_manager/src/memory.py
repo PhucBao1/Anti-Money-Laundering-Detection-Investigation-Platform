@@ -1,32 +1,6 @@
-"""
-What the platform remembers — and why most of it is SQL, not a vector store.
+"""Exact lookups over past cases: same account, same bank, and earlier verdicts.
 
-THE QUESTION MEMORY ACTUALLY ANSWERS
-------------------------------------
-"Have we seen this before?" And when an analyst asks it, they mean one of three things, only one of
-which is fuzzy:
-
-  1. THIS ACCOUNT.        Exactly this account, in another case. That is an equality predicate on
-                          an indexed column. A vector search would answer it worse and slower.
-
-  2. THIS COUNTERPARTY.   The receiving BANK, across cases. "This institution is in four other open
-                          cases this week" is a pattern no per-transaction model can see, and it is
-                          a GROUP BY.
-
-  3. SOMETHING LIKE THIS. A case that FEELS like this one — same shape, different accounts. That
-                          one is genuinely semantic, and it is the only one that needs embeddings.
-
-Reaching for a vector database to answer (1) and (2) is how a system ends up with an approximate
-answer to a question that had an exact one. So this module does the exact things exactly, and keeps
-the fuzzy thing for the fuzzy question.
-
-AND THE MOST VALUABLE MEMORY IS THE ANALYST'S
----------------------------------------------
-`outcome` — CONFIRMED or FALSE_POSITIVE — is the only new information this platform produces. A
-receiver that an analyst has closed as a false positive twice is a receiver the next case should
-say so about, loudly, before an analyst spends another hour on it. That is not a nice-to-have: at
-the deployed threshold this model runs at 38.9% precision, which means three in five alerts are
-somebody's wasted afternoon.
+These are plain SQL because the questions are exact. Fuzzy similarity lives in semantic.py.
 """
 from __future__ import annotations
 
@@ -38,13 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
-    """
-    Cases involving either of these accounts, or their banks — with what the analyst concluded.
+    """Return cases that share an account or bank with this transfer, closed cases first.
 
-    UNTRUSTED TEXT IS NOT RETURNED. `outcome_notes` is free text typed by a human, it is the one
-    injection surface this system has, and it comes back into the NEXT case's prompt. It is scanned
-    and fenced by the caller (guardrails.scan_untrusted); it is not silently spliced in here, where
-    a reader would not think to look for it.
+    `outcome_notes` is left out on purpose: it is free text and would enter the next prompt.
+    To use it, pass it through `guardrails.scan_untrusted` and `guardrails.fence` first.
     """
     sender_bank = sender.split("_", 1)[0]
     receiver_bank = receiver.split("_", 1)[0]
@@ -78,8 +49,7 @@ def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
             rows = cur.fetchall()
             names = [d[0] for d in cur.description]
     except Exception:
-        # Memory is an enrichment. A case with no history is a case; a case that never opened is a
-        # hole in a compliance record.
+        # Optional enrichment: the case must still open.
         logger.warning("memory lookup failed for %s -> %s", sender, receiver, exc_info=True)
         return []
 
@@ -89,7 +59,6 @@ def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
             "relation": row[names.index("relation")],
             "decision": row[names.index("decision")],
             "status": row[names.index("status")],
-            # THE FACT THAT MATTERS. An analyst already looked at this and said what it was.
             "analyst_outcome": row[names.index("outcome")],
             "when": row[names.index("decided_at")].isoformat(),
         }
@@ -98,17 +67,7 @@ def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
 
 
 def false_positive_history(receiver: str) -> dict:
-    """
-    Has an analyst already told us this receiver is fine?
-
-    The model runs at 38.9% precision at its deployed threshold: three in five alerts are a wasted
-    afternoon. An account an analyst has cleared twice should say so at the top of the case, not
-    make a third analyst rediscover it.
-
-    This is also the shape of the FEEDBACK LOOP — these outcomes are the labels the next model
-    trains on. A platform that generates them and never reads them back is a platform doing the
-    expensive half of the job.
-    """
+    """Return how often analysts closed cases for this receiver, grouped by outcome."""
     sql = """
     SELECT outcome, count(*) AS n, max(closed_at) AS last_seen
     FROM cases

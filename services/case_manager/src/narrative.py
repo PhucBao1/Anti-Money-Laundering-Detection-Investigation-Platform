@@ -1,36 +1,7 @@
-"""
-The SAR narrative — assembled from EVIDENCE, and only from evidence.
+"""Evidence pack for the write-up, and the check that the write-up stays inside it.
 
-WHY THIS FILE IS NOT AN LLM CALL
---------------------------------
-An LLM handed a case id and a prompt will write something fluent. Handed a case id, a prompt, and
-no facts, it will write something fluent AND INVENTED — and in a Suspicious Activity Report, which
-a bank files with a regulator under penalty of perjury, an invented fact is the worst failure mode
-available. Not an embarrassment: a crime.
-
-So the narrative is built HERE, deterministically, out of facts the platform can prove:
-
-    the decision      the model's score, the threshold it crossed, the alert budget it sits in
-    the rules         which typologies fired, and the OBSERVED VALUES that fired them
-    the graph         the ring, if this transfer closed one — the accounts, the money, the days
-    the history       what these two accounts have actually been doing
-
-The LLM's job is to make that READ well, and to say what it MEANS. Not to supply it. Every number
-in the output below already exists in the case, and `assert_grounded()` proves it.
-
-WHAT THE LLM IS ACTUALLY FOR
-----------------------------
-Three things a template cannot do:
-
-  1. TRIAGE. "This is a textbook gather-scatter; the ring is the tell. Priority 1." An analyst
-     with 12,440 cases and eight hours needs an ordering that a risk score does not give.
-  2. NARRATIVE. Turning a rule hit and a 12-hop path into the paragraph a compliance officer
-     files, in the register a regulator expects.
-  3. THE QUESTION NOBODY ASKED. "The counterparty bank appears in three other open cases this
-     week" — a connection across cases, which is the one thing a per-transaction model structurally
-     cannot see.
-
-None of those require it to invent a number, and this module makes sure it cannot.
+The pack is built deterministically from the case, so the model rephrases facts and never
+supplies them. `assert_grounded` finds account ids that are not in the pack.
 """
 from __future__ import annotations
 
@@ -38,11 +9,9 @@ from libs.schemas.pydantic_models.case import Case
 
 
 def evidence_pack(case: Case, history: dict | None = None) -> dict:
-    """
-    Everything the platform can PROVE about this case, in one structure.
+    """Return every provable fact about the case in one structure.
 
-    This is what goes to the model. Nothing else does — not the raw features, not the graph
-    handle, not a database connection. An LLM that can only see facts can only cite facts.
+    This is the only case data the model sees: no raw features and no database handle.
     """
     pack: dict = {
         "case_id": case.case_id,
@@ -54,14 +23,11 @@ def evidence_pack(case: Case, history: dict | None = None) -> dict:
             "at": case.decided_at.isoformat(),
         },
         "model": {
-            # The percentile, not the probability. "Top 0.3% of anything we have ever seen" is a
-            # sentence; "0.0136" is a number that reads like nothing and is 45x the base rate.
+            # The raw probability is tiny even for risky cases, so the percentile comes first.
             "risk_percentile": round(case.risk_score, 6),
             "calibrated_probability": round(case.model_score, 6),
         },
-        # The rules, WITH the values that fired them. `rule_score = 1.0` tells an analyst nothing
-        # they can act on; "paid 47 distinct counterparties across 30 banks in the last hour" is a
-        # case. It is also what a regulator is owed when they ask why a payment was stopped.
+        # Include the observed values: analysts and regulators need the reason, not only the score.
         "rules": [
             {"typology": hit.typology, "why": hit.description, "evidence": hit.evidence}
             for hit in case.rule_hits
@@ -72,7 +38,7 @@ def evidence_pack(case: Case, history: dict | None = None) -> dict:
     }
 
     if case.ring:
-        # The one fact no model produced, and the only one that writes itself into a SAR.
+        # Comes from the graph, not from a model.
         pack["ring"] = {
             "closing_transfer": case.ring["closing_hop"],
             "hops": case.ring["hops"],
@@ -94,12 +60,7 @@ def evidence_pack(case: Case, history: dict | None = None) -> dict:
 
 
 def facts(pack: dict) -> set[str]:
-    """
-    Every number and identifier the pack asserts, as strings.
-
-    This is the ground truth an answer is checked against. A model that mentions an account, an
-    amount or a hop count that is not in here has invented it.
-    """
+    """Return every number and string value in the pack, as strings."""
     found: set[str] = set()
 
     def walk(value) -> None:
@@ -122,21 +83,13 @@ def facts(pack: dict) -> set[str]:
 
 
 def assert_grounded(answer: str, pack: dict) -> list[str]:
-    """
-    Which account ids in the answer are NOT in the evidence?
+    """Return the account ids in the answer that are not in the evidence pack.
 
-    A HALLUCINATED ACCOUNT ID IS THE FAILURE THAT MATTERS. A SAR naming an account that was never
-    in the transaction is a report about someone who did nothing — filed with a regulator, under a
-    bank's name. Everything else the model gets wrong is embarrassing; this is actionable against
-    the bank.
-
-    Deliberately narrow. It does not try to fact-check prose, because a checker that pretends to
-    do that gives false confidence. It checks the ONE class of fact that is machine-checkable and
-    catastrophic: identifiers.
+    Checks identifiers only. Amounts, dates and claims in the prose are not verified.
     """
     import re
 
-    # "bank_account" — digits, underscore, hex. The format is exactly what makes this checkable.
+    # Format: "<bank>_<account>", digits then uppercase hex.
     mentioned = set(re.findall(r"\b\d{3,7}_[0-9A-F]{6,12}\b", answer))
     known = facts(pack)
     return sorted(mentioned - known)
