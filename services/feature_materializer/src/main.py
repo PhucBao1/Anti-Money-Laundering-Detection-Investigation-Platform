@@ -2,8 +2,10 @@ import json
 import logging
 import os
 import signal
+import time
 
-from confluent_kafka import Consumer, KafkaError
+import redis
+from confluent_kafka import Consumer, KafkaError, TopicPartition
 
 from services.feature_materializer.src.redis_sink import RedisFeatureSink
 
@@ -24,13 +26,13 @@ ACCOUNT_STATE_TOPIC = "fraud.account.state"
 
 ALL_TOPICS = FEATURE_TOPICS + [ACCOUNT_STATE_TOPIC]
 
+RETRY_DELAY_S = 2.0
+
 consumer_config = {
     "bootstrap.servers": KAFKA_BROKERS,
     "group.id": "realtime-feature-consumer",
     "auto.offset.reset": "earliest",
-    # Commit offsets only after a successful Redis write (see loop) so a crash
-    # re-processes rather than silently drops — at-least-once into an
-    # idempotent HSET (same key overwritten), which is safe for velocity.
+    # Committed only after the Redis write. A replay overwrites the same key, so it is safe.
     "enable.auto.commit": False,
 }
 
@@ -51,6 +53,43 @@ def _shutdown(signum, frame):
     _running = False
 
 
+def materialize(msg, sink: RedisFeatureSink) -> None:
+    """Write one message to Redis. Raises on a malformed message or a Redis failure."""
+    if msg.topic() == ACCOUNT_STATE_TOPIC:
+        # upsert-kafka puts the account in the KEY; a null value retracts it.
+        account_id = msg.key().decode("utf-8")
+        if msg.value() is None:
+            sink.delete_account_state(account_id)
+        else:
+            sink.write_account_state(account_id, json.loads(msg.value()))
+    else:
+        data = json.loads(msg.value())
+        sink.write_features(account_id=data["account"], features=data)
+
+
+def process(consumer, msg, sink: RedisFeatureSink, sleep=time.sleep) -> bool:
+    """Handle one message and commit it, or rewind to it. Return True if Redis was updated.
+
+    On a Redis failure the message is read again before anything after it: committing a later
+    offset would otherwise skip it for good, and account state has no other writer.
+    """
+    try:
+        materialize(msg, sink)
+        written = True
+    except redis.RedisError:
+        logger.exception("redis write failed at offset %s; retrying", msg.offset())
+        consumer.seek(TopicPartition(msg.topic(), msg.partition(), msg.offset()))
+        sleep(RETRY_DELAY_S)
+        return False
+    except Exception:
+        # Malformed. Retrying cannot help, and it must not block the partition.
+        logger.exception("skipping unusable message %s/%s/%s",
+                         msg.topic(), msg.partition(), msg.offset())
+        written = False
+    consumer.commit(msg, asynchronous=False)
+    return written
+
+
 def main():
     signal.signal(signal.SIGINT, _shutdown)
     signal.signal(signal.SIGTERM, _shutdown)
@@ -60,8 +99,8 @@ def main():
 
     redis_store = RedisFeatureSink()
 
-    logger.info("🚀 Realtime feature materializer started")
-    logger.info(f"📚 Consuming {', '.join(ALL_TOPICS)} → Redis")
+    logger.info("feature materializer started")
+    logger.info("consuming %s", ", ".join(ALL_TOPICS))
 
     try:
         while _running:
@@ -73,33 +112,10 @@ def main():
             if msg.error():
                 if msg.error().code() == KafkaError._PARTITION_EOF:
                     continue
-                logger.error(f"Kafka error: {msg.error()}")
+                logger.error("kafka error: %s", msg.error())
                 continue
 
-            try:
-                if msg.topic() == ACCOUNT_STATE_TOPIC:
-                    # upsert-kafka: the account is the Kafka KEY, and a retraction
-                    # arrives as a null value. Decoding msg.value() first would raise
-                    # on the tombstone, and since we do not commit on error, the
-                    # partition would stall on it forever.
-                    account_id = msg.key().decode("utf-8")
-                    if msg.value() is None:
-                        redis_store.delete_account_state(account_id)
-                    else:
-                        redis_store.write_account_state(
-                            account_id, json.loads(msg.value().decode("utf-8")))
-                else:
-                    data = json.loads(msg.value().decode("utf-8"))
-                    account_id = data["account"]
-                    redis_store.write_features(account_id=account_id, features=data)
-
-                consumer.commit(msg, asynchronous=False)
-                logger.info(f"✅ Materialized {msg.topic()} for {account_id} → Redis")
-
-            except Exception as e:
-                # Do NOT commit — message will be re-delivered on restart.
-                logger.error(f"Error processing message: {e}", exc_info=True)
-                continue
+            process(consumer, msg, redis_store)
     finally:
         consumer.close()
         logger.info("Consumer closed cleanly")
