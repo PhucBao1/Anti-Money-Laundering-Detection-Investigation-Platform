@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from pyflink.table import EnvironmentSettings, TableEnvironment
 
-SQL_ROOT = Path(__file__).resolve().parents[2] / "services" / "streaming_engine" / "core" / "sql"
+SQL_ROOT = Path(__file__).resolve().parents[2] / "services" / "streaming_engine" / "src" / "streaming_engine" / "sql"
 
 
 def load_sql(relative_path: str) -> str:
@@ -475,5 +475,5 @@ def test_no_job_wide_state_ttl_is_set():
     overwrites it, so an expired account resumes at zero and upserts out_degree=1 over
     the true 1,240. Forget and lie, with the job still healthy.
     """
-    main = (SQL_ROOT.parents[1] / "src" / "main.py").read_text()
+    main = (SQL_ROOT.parent / "main.py").read_text()
     assert 'set("table.exec.state.ttl", "0")' in main

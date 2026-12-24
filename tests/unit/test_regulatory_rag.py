@@ -9,7 +9,7 @@ cannot cite an authority it was never shown.
 import pytest
 
 from pipelines.rag import chunk_regulatory as ch
-from services.case_manager.src import guardrails, regulatory
+from case_manager import guardrails, regulatory
 
 
 # ---- cleaning -------------------------------------------------------------------------------------

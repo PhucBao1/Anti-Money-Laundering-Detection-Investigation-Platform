@@ -178,7 +178,7 @@ services:
     # Detached: main.py waits for a job that never ends, and this container only submits it.
     command: >
       flink run --detached -m flink-jobmanager:8081
-      -py /opt/flink/usrlib/services/streaming_engine/src/main.py
+      -py /opt/flink/usrlib/services/streaming_engine/src/streaming_engine/main.py
     networks:
       - data-network
     restart: on-failure:5
@@ -311,7 +311,7 @@ volumes:
   catalog-data:
   object-store-data:
   # Shared by both Flink containers. Deleting it discards the running account totals; they then
-  # have to be replayed with tools/replay_from_silver.py.
+  # have to be replayed with pipelines/jobs/replay_from_silver.py.
   flink-state:
 
 networks:

@@ -34,7 +34,7 @@ def test_a_tampered_file_is_refused_and_the_old_one_kept(tmp_path):
 def test_the_stand_in_model_passes_the_serving_contract(tmp_path):
     import joblib
 
-    from services.model_serving.src.services.model_registry import load_from_file
+    from model_serving.services.model_registry import load_from_file
     from tools.make_dev_model import build_bundle
 
     path = tmp_path / "dev.pkl"

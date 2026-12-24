@@ -2,7 +2,7 @@ FROM python:3.10-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH="/app"
+    PYTHONPATH="/app/libs/fincrime_core/src:/app/services/case_manager/src"
 
 RUN useradd -m appuser
 
@@ -26,5 +26,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
 
 # Runs the API only. The Kafka consumer is a separate process:
-# python -m services.case_manager.src.consumer
-CMD ["uvicorn", "services.case_manager.src.api:app", "--host", "0.0.0.0", "--port", "8002"]
+# python -m case_manager.consumer
+CMD ["uvicorn", "case_manager.api:app", "--host", "0.0.0.0", "--port", "8002"]

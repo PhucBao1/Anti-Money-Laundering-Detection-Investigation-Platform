@@ -15,8 +15,8 @@ alongside the model:
 """
 from datetime import datetime
 
-from libs.schemas.pydantic_models.transaction import TransactionRequest
-from services.model_serving.src.services.rules_engine import RuleHit, evaluate_rules
+from fincrime_core.contracts.transaction import TransactionRequest
+from model_serving.services.rules_engine import RuleHit, evaluate_rules
 
 NO_VELOCITY = {}
 BENIGN_FEATURES = {"src_outdeg": 40, "self_loop": 0, "same_currency": 1}
@@ -102,7 +102,7 @@ def test_no_rule_reads_the_label():
     # the module: the module docstring names what was removed.
     import ast
     import inspect
-    from services.model_serving.src.services import rules_engine
+    from model_serving.services import rules_engine
 
     tree = ast.parse(inspect.getsource(rules_engine.evaluate_rules))
     literals = {n.value for n in ast.walk(tree)

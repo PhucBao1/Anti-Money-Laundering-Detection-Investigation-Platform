@@ -35,7 +35,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
-from libs.schemas.contract import ID_FIELDS
+from fincrime_core.contracts.ids import ID_FIELDS
 from pipelines.spark.session import create_spark_session
 from pipelines.spark.velocity import add_velocity_features
 
@@ -45,7 +45,7 @@ SERVING_DB = "lakehouse.gold_serving"
 
 # The canonical point-in-time row order. `ml/aml/data.py` sorts by the same tuple
 # with its own time column ("timestamp"), so the offline training features and the
-# ones computed here agree row for row. See libs/schemas/contract.ID_FIELDS for why
+# ones computed here agree row for row. See fincrime_core.contracts.ids for why
 # ordering by event_time alone is not enough.
 CANONICAL_ORDER = ["event_time", *ID_FIELDS]
 

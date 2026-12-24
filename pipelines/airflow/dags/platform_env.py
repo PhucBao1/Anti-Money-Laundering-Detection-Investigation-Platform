@@ -9,6 +9,7 @@ from docker.types import Mount
 
 NETWORK = os.getenv("PLATFORM_NETWORK", "fincrime-platform")
 WORKSPACE = "/opt/workspace"
+PYTHONPATH = f"{WORKSPACE}:{WORKSPACE}/libs/fincrime_core/src"
 
 
 def bind(directory: str, read_only: bool = True) -> Mount:
@@ -32,5 +33,5 @@ def lakehouse_environment() -> dict[str, str]:
         "S3_ENDPOINT": "http://object-store:8333",
         "ICEBERG_JDBC_USER": os.environ["CATALOG_DB_USER"],
         "ICEBERG_JDBC_PASSWORD": os.environ["CATALOG_DB_PASSWORD"],
-        "PYTHONPATH": WORKSPACE,
+        "PYTHONPATH": PYTHONPATH,
     }

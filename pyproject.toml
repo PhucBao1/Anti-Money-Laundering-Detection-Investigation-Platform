@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Real-time anti-money-laundering detection platform (streaming, lakehouse, MLOps)"
 requires-python = ">=3.10"
 
-# Deliberately thin. Everything here is imported by `libs/`, which every component
+# Deliberately thin. Everything here is imported by `fincrime_core`, which every component
 # depends on. A service that needs pandas asks for it in its own extra; making the
 # base install pull Spark and torch would mean the ingestion API image ships a GPU
 # stack it never calls.
@@ -135,19 +135,37 @@ dev = [
     "slowapi>=0.1.9",
     "black>=23.0.0",
     "ruff>=0.1.0",
+    "import-linter>=2.3",
     "pyyaml",
     "deepeval>=4.0.0",
 ]
 
 [tool.setuptools.packages.find]
-include = ["libs*", "services*", "pipelines*", "ml*", "tools*"]
-exclude = ["tests*", "notebooks*", "docs*", "platform*", "data*", "artifacts*", "mlruns*"]
+where = [
+    ".",
+    "libs/fincrime_core/src",
+    "services/ingestion_api/src",
+    "services/model_serving/src",
+    "services/streaming_engine/src",
+    "services/feature_materializer/src",
+    "services/case_manager/src",
+]
+include = ["fincrime_core*", "ingestion_api*", "model_serving*", "streaming_engine*",
+           "feature_materializer*", "case_manager*", "pipelines*", "ml*"]
 
 [tool.pytest.ini_options]
-# `pythonpath = ["."]` is the point of this block. Without it the suite only passes
-# when pytest happens to be invoked from the repo root, and `services/model_serving`
-# imported `from src.core...`, which resolved only when the CWD was that directory.
-pythonpath = ["."]
+# `pythonpath` is the point of this block. Without it the suite only passes
+# when pytest happens to be invoked from the repo root, and the
+# packages under src/ would not resolve at all.
+pythonpath = [
+    ".",
+    "libs/fincrime_core/src",
+    "services/ingestion_api/src",
+    "services/model_serving/src",
+    "services/streaming_engine/src",
+    "services/feature_materializer/src",
+    "services/case_manager/src",
+]
 testpaths = ["tests"]
 filterwarnings = [
     "ignore::DeprecationWarning",

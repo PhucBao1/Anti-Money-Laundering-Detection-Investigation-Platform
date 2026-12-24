@@ -19,7 +19,7 @@
 #   development   Ollama, CPU, a 7B model quantised to 4 bits  ~5-10 tok/s
 #   production    vLLM, one GPU, the same model unquantised     ~500 tok/s, batched
 #
-# The interface is identical. `services/case_manager/src/llm.py` talks to `LLM_BASE_URL` and has
+# The interface is identical. `services/case_manager/src/case_manager/llm.py` talks to `LLM_BASE_URL` and has
 # never heard of either.
 services:
 

@@ -24,7 +24,7 @@ nothing downstream could tell.
 import numpy as np
 import pytest
 
-from libs.features.aml import (
+from fincrime_core.features.aml import (
     EMBEDDING_DIM,
     FEATURE_COLUMNS,
     GRAPH_COLUMNS,
@@ -109,7 +109,7 @@ def test_a_missing_transaction_feature_raises_rather_than_short_changing_the_mod
 
 
 def test_the_registry_accepts_both_contracts_and_nothing_else():
-    from services.model_serving.src.services.model_registry import ModelContractError, validate
+    from model_serving.services.model_registry import ModelContractError, validate
 
     class Model:
         def __init__(self, n):

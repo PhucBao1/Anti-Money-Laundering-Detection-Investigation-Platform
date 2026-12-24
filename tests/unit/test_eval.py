@@ -7,7 +7,7 @@ write-up the failures that end careers are machine-checkable — an invented acc
 a SAR on a supplier — and these tests prove the scorer catches each one deterministically.
 """
 
-from services.case_manager.src.eval import golden, scorer
+from case_manager.eval import golden, scorer
 
 
 def _pack(case_id: str) -> dict:
@@ -211,7 +211,7 @@ def test_a_citation_not_among_the_provided_indicators_fails_even_with_others_pre
 # ---- THE GATE ---------------------------------------------------------------------------
 
 def test_the_gate_requires_a_clean_sweep_with_no_baseline():
-    from tools import eval_gate
+    from case_manager.eval import gate
 
     def perfect(system, pack):
         # A stub that writes a correct-enough answer for every golden case.
@@ -226,13 +226,13 @@ def test_the_gate_requires_a_clean_sweep_with_no_baseline():
                     "CLOSE_FALSE_POSITIVE" if exp.get("should_not_file_sar") else "ESCALATE"),
                 "summary": " ".join(accts[:2]), "narrative": " ".join(accts), "reasoning": "x"}
 
-    result = eval_gate.run(perfect)
+    result = gate.run(perfect)
     assert result["passed"] == result["total"]
-    assert eval_gate.judge(result, baseline=None) is True
+    assert gate.judge(result, baseline=None) is True
 
 
 def test_the_gate_rejects_a_prompt_that_regresses():
-    from tools import eval_gate
+    from case_manager.eval import gate
 
     baseline = {"passed": 4, "total": 4}
     worse = {"passed": 2, "total": 4, "results": [
@@ -241,4 +241,4 @@ def test_the_gate_rejects_a_prompt_that_regresses():
         {"case": "gather_scatter", "passed": True, "reasons": []},
         {"case": "weak_signal", "passed": True, "reasons": []},
     ]}
-    assert eval_gate.judge(worse, baseline) is False
+    assert gate.judge(worse, baseline) is False

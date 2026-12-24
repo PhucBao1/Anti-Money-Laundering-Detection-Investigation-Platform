@@ -10,7 +10,7 @@ that does not exist, and the decision layer we just repaired breaks again.
 import numpy as np
 import pytest
 
-from ml.aml.calibration import Calibrator, sample_weights
+from fincrime_core.scoring.calibration import Calibrator, sample_weights
 from ml.evaluation.metrics import fraud_metrics
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from libs.lakehouse.catalog import open_catalog
+from fincrime_core.lakehouse.catalog import open_catalog
 from ml.aml import config as C
 from ml.aml.data import CANONICAL_ORDER, CATEGORICAL_SOURCES
 

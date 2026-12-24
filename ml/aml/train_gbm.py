@@ -27,7 +27,7 @@ import lightgbm as lgb
 import numpy as np
 
 from ml.aml import config as C
-from ml.aml.calibration import Calibrator, sample_weights
+from fincrime_core.scoring.calibration import Calibrator, sample_weights
 from ml.aml.data import CATEGORICAL_FEATURES, build_dataset
 from ml.evaluation.metrics import best_minority_f1, fraud_metrics, minority_f1
 

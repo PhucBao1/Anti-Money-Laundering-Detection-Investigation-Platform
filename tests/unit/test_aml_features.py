@@ -3,7 +3,7 @@ Serving's per-transaction feature builder must reproduce the training frame exac
 
 Two implementations of one feature definition is how train/serve skew starts, so
 this runs the real training pipeline (`ml/aml/data.engineer_features`) over real
-CSV rows and asserts `libs/features/aml.build_features` returns the same numbers
+CSV rows and asserts `libs/fincrime_core/src/fincrime_core/features/aml.build_features` returns the same numbers
 for each of them, using the account history the training frame itself computed.
 """
 import math
@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from libs.features.aml import (
+from fincrime_core.features.aml import (
     BASE_COLUMNS,
     EMPTY_ACCOUNT_STATE,
     FEATURE_COLUMNS,

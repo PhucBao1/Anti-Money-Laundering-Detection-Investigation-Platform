@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import psycopg2
 import pytest
 
-from services.case_manager.src import consumer
+from case_manager import consumer
 from tests.factories import decision_event
 
 

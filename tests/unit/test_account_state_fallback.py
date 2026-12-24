@@ -13,9 +13,9 @@ degradation path when each source is unavailable.
 """
 import pytest
 
-from services.model_serving.src.services import feature_service
-from services.model_serving.src.utils.feature_validator import DEFAULT_ACCOUNT_STATE
-from services.model_serving.src.utils.feature_validator import DEFAULT_VELOCITY_FEATURES
+from model_serving.services import feature_service
+from model_serving.utils.feature_validator import DEFAULT_ACCOUNT_STATE
+from model_serving.utils.feature_validator import DEFAULT_VELOCITY_FEATURES
 
 FRESH = {"out_degree": 1277, "out_amount": 8_400_000.0, "in_degree": 12, "in_amount": 60_000.0}
 NIGHTLY = {"out_degree": 1240, "out_amount": 8_100_000.0, "in_degree": 11, "in_amount": 59_000.0,

@@ -3,7 +3,7 @@ The twelve windowed features, in Spark — the offline twin of ml/aml/velocity.p
 
 Three engines now compute this one definition:
 
-    services/streaming_engine/core/sql/views/{sender_velocity,receiver_fanin}_1h.sql
+    services/streaming_engine/src/streaming_engine/sql/views/{sender_velocity,receiver_fanin}_1h.sql
         Flink, HOP(slide 5 minutes, size 1 hour), feeding Redis at scoring time
     ml/aml/velocity.py
         pandas, for the CSV training path

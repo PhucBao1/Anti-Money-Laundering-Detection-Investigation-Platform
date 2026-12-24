@@ -12,11 +12,11 @@ discovered by the first customer whose payment 500s.
 import numpy as np
 import pytest
 
-from libs.features.aml import FEATURE_COLUMNS
-from ml.aml.calibration import Calibrator, MarginRanker
-from services.model_serving.src.core.config import settings
-from services.model_serving.src.services import ensemble_service
-from services.model_serving.src.services.model_registry import ModelContractError
+from fincrime_core.features.aml import FEATURE_COLUMNS
+from fincrime_core.scoring.calibration import Calibrator, MarginRanker
+from model_serving.core.config import settings
+from model_serving.services import ensemble_service
+from model_serving.services.model_registry import ModelContractError
 
 
 class StaleModel:

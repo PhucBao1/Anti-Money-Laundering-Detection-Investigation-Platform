@@ -6,7 +6,7 @@ USER root
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYFLINK_CLIENT_EXECUTABLE=python3 \
-    PYTHONPATH=/opt/flink/usrlib
+    PYTHONPATH=/opt/flink/usrlib/services/streaming_engine/src
 
 RUN apt-get update && \
     apt-get install -y python3 python3-pip python3-dev build-essential curl && \
@@ -31,7 +31,6 @@ WORKDIR /opt/flink/usrlib
 COPY services/streaming_engine/requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt
 
-COPY libs/ libs/
 COPY services/streaming_engine/ services/streaming_engine/
 
 RUN mkdir -p /flink-state/checkpoints /flink-state/savepoints && \

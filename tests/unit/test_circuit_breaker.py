@@ -11,7 +11,7 @@ claims.
 import pybreaker
 import pytest
 
-from services.model_serving.src.core.circuit_breaker import mlflow_breaker, redis_breaker
+from model_serving.core.circuit_breaker import mlflow_breaker, redis_breaker
 
 
 def test_breaker_thresholds_match_the_documented_behaviour():
@@ -28,7 +28,7 @@ def test_breakers_start_closed():
 def test_feast_lookup_is_wrapped_by_the_breaker():
     # If the decorator is ever dropped, a Feast outage stops fast-failing and every
     # request pays the full timeout instead.
-    from services.model_serving.src.services import feature_service
+    from model_serving.services import feature_service
     assert hasattr(feature_service.fetch_account_states, "__wrapped__")
 
 

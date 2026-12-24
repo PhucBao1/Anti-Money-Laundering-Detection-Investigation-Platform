@@ -37,7 +37,6 @@ import heapq
 import logging
 import os
 import random
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,12 +48,10 @@ from confluent_kafka.schema_registry import SchemaRegistryClient
 from confluent_kafka.schema_registry.avro import AvroSerializer
 from confluent_kafka.serialization import StringSerializer
 
+from fincrime_core.contracts.avro import TRANSACTION_SCHEMA
+from fincrime_core.contracts.transaction import TransactionRequest
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO_ROOT))
-
-from libs.schemas.pydantic_models.transaction import TransactionRequest  # noqa: E402
-
-AVRO_SCHEMA_PATH = REPO_ROOT / "libs" / "schemas" / "avro" / "transaction_v2.avsc"
 
 # The raw CSV has two columns literally named "Account" (from / to), so pandas
 # would mangle the second into "Account.1". Name them ourselves. Note the source
@@ -114,7 +111,7 @@ def load_window(csv_path: Path, max_rows: int | None) -> pd.DataFrame:
 class AmlReplayProducer:
     def __init__(self, broker: str, topic: str, schema_registry_url: str):
         self.topic = topic
-        schema_str = AVRO_SCHEMA_PATH.read_text()
+        schema_str = TRANSACTION_SCHEMA.read_text()
         serializer = AvroSerializer(SchemaRegistryClient({"url": schema_registry_url}), schema_str)
         self.producer = SerializingProducer({
             "bootstrap.servers": broker,

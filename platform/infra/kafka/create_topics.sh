@@ -27,7 +27,7 @@ echo "creating topics on $BROKER"
 
 # The raw stream. Retention matters more than it looks: if Flink loses its state and
 # the topic has aged out, the account totals cannot be recomputed from Kafka alone —
-# they have to be replayed out of Iceberg (tools/replay_from_silver.py).
+# they have to be replayed out of Iceberg (pipelines/jobs/replay_from_silver.py).
 create transactions.raw --config retention.ms=1209600000   # 14 days
 
 # Windowed features and alerts: consumed within minutes, no reason to keep them long.

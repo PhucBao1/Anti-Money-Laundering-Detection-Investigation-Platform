@@ -4,20 +4,20 @@
 services:
 
   ingestion-api:
-    command: uvicorn services.ingestion_api.src.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn ingestion_api.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - ../../services/ingestion_api:/app/services/ingestion_api
       - ../../libs:/app/libs
 
   scoring-api:
-    command: uvicorn services.model_serving.main:app --host 0.0.0.0 --port 8001 --reload
+    command: uvicorn model_serving.main:app --host 0.0.0.0 --port 8001 --reload
     volumes:
       - ../../services/model_serving:/app/services/model_serving
       - ../../libs:/app/libs
-      - ../../ml:/app/ml
+      - ../../ml/feature_repo:/app/ml/feature_repo
 
   case-manager:
-    command: uvicorn services.case_manager.src.api:app --host 0.0.0.0 --port 8002 --reload
+    command: uvicorn case_manager.api:app --host 0.0.0.0 --port 8002 --reload
     volumes:
       - ../../services/case_manager:/app/services/case_manager
       - ../../libs:/app/libs

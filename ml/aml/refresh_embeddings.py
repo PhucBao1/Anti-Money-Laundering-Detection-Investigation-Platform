@@ -140,7 +140,7 @@ def main() -> None:
 
     refresh(args.source, args.checkpoint, args.meta, args.out, args.limit)
     print("\nnow put them where a 4 ms request can reach them:")
-    print(f"  python tools/materialize_gnn_embeddings.py --embeddings {args.out}")
+    print(f"  python pipelines/jobs/materialize_gnn_embeddings.py --embeddings {args.out}")
 
 
 if __name__ == "__main__":

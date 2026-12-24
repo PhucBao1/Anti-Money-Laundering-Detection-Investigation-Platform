@@ -7,7 +7,7 @@ identity, and both degrade to nothing when their backend is gone.
 """
 import pytest
 
-from services.case_manager.src import semantic, trace
+from case_manager import semantic, trace
 
 RING = {"hops": 12, "days_open": 5, "amounts": [132713.46, 18264.20]}
 PACK_A = {
@@ -106,7 +106,7 @@ def test_recording_a_trace_never_breaks_the_investigation(monkeypatch):
 
 
 def test_a_discarded_draft_is_counted_for_the_alert(monkeypatch):
-    from services.case_manager.src import llm, trace
+    from case_manager import llm, trace
 
     def unreachable():
         raise ConnectionError

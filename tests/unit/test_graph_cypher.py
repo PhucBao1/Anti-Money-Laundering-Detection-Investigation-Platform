@@ -1,7 +1,7 @@
 """
 The Cypher, read as text — because the clause that matters cannot fail loudly.
 
-Every ring query in services/case_manager/src/graph.py carries one condition:
+Every ring query in services/case_manager/src/case_manager/graph.py carries one condition:
 
     ALL(i IN range(...) WHERE relationships(path)[i].at < relationships(path)[i + 1].at)
 
@@ -18,7 +18,7 @@ import re
 
 import pytest
 
-from services.case_manager.src import graph
+from case_manager import graph
 
 
 def _cypher(fn) -> str:

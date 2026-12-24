@@ -103,7 +103,8 @@ DISTRIBUTION = {
 SERVICE_DIRS = ["services/ingestion_api", "services/model_serving",
                 "services/feature_materializer", "services/case_manager"]
 
-LIBS_PYPROJECT = REPO / "libs" / "pyproject.toml"
+LIBS_PYPROJECT = REPO / "libs" / "fincrime_core" / "pyproject.toml"
+CORE_SOURCE = REPO / "libs" / "fincrime_core" / "src" / "fincrime_core"
 
 
 def third_party_imports(root: Path, skip: Path | None = None) -> set[str]:
@@ -111,7 +112,8 @@ def third_party_imports(root: Path, skip: Path | None = None) -> set[str]:
     import ast
     import sys
 
-    first_party = {"services", "libs", "pipelines", "ml", "tools", "tests", "src"}
+    first_party = {"fincrime_core", "pipelines", "ml", "tools", "tests"} | {
+        Path(d).name for d in SERVICE_DIRS}
     found: set[str] = set()
 
     for path in root.rglob("*.py"):
@@ -141,7 +143,7 @@ def test_every_imported_package_is_declared(service):
     root = REPO / service
     declared = read_requirements(root / "requirements.txt")
     # Evaluation suites run in CI and on a workstation, never inside the image.
-    dev_only = root / "src" / "eval"
+    dev_only = root / "src" / root.name / "eval"
 
     missing = set()
     for module in third_party_imports(root, skip=dev_only):
@@ -156,29 +158,36 @@ def test_every_imported_package_is_declared(service):
         f"declare them — the image will crash on startup")
 
 
-def test_libs_declares_everything_it_imports():
-    """
-    Every service installs `fraud-libs`, so one undeclared import here takes down the
-    whole platform — and only inside a container, never in a dev environment that has
-    the package for some other reason.
-    """
+def _core_dependencies(section: str) -> set[str]:
     text = LIBS_PYPROJECT.read_text()
-    start = text.index("dependencies = [")
-    declared = {normalise(line.strip().strip('",'))
-                for line in text[start:text.index("\n]", start)].splitlines()[1:]
-                if line.strip() and not line.strip().startswith("#")}
+    start = text.index(f"{section} = [")
+    return {normalise(line.strip().strip('",'))
+            for line in text[start:text.index("\n]", start)].splitlines()[1:]}
 
-    missing = set()
-    for module in third_party_imports(REPO / "libs"):
-        distribution = DISTRIBUTION.get(module, module.replace("_", "-"))
-        # opentelemetry.* ships as several distributions; any of them satisfies the
-        # top-level import name.
-        if not any(d.startswith(distribution) for d in declared):
-            missing.add(distribution)
 
-    # libs/lakehouse imports it lazily, and only its users should carry it.
-    missing.discard("pyiceberg")
-    assert not missing, f"libs/pyproject.toml does not declare {sorted(missing)}"
+@pytest.mark.parametrize("package", ["contracts", "features", "observability", "scoring",
+                                     "lakehouse"])
+def test_core_declares_everything_it_imports(package):
+    """Every image installs fincrime_core, so an undeclared import breaks the whole platform.
+
+    `scoring` and `lakehouse` need heavier packages; those sit in the extra of the same name.
+    """
+    declared = _core_dependencies("dependencies")
+    if package in ("scoring", "lakehouse"):
+        declared |= _core_dependencies(package)
+
+    needed = {DISTRIBUTION.get(m, m.replace("_", "-"))
+              for m in third_party_imports(CORE_SOURCE / package)}
+    # opentelemetry.* ships as several distributions; any of them satisfies the import.
+    missing = {n for n in needed if not any(d.startswith(n) for d in declared)}
+    assert not missing
+
+
+@pytest.mark.parametrize("service,package", [
+    ("model_serving", "scoring"), ("case_manager", "lakehouse")])
+def test_a_service_installs_the_core_extra_it_uses(service, package):
+    declared = read_requirements(REPO / "services" / service / "requirements.txt")
+    assert _core_dependencies(package) <= declared
 
 
 def test_libs_does_not_declare_what_it_never_imports():
@@ -215,6 +224,6 @@ def test_the_retired_nigerian_stack_is_gone_from_the_root_requirements():
 
 def test_the_eval_suite_dependencies_are_in_the_dev_extra():
     declared = read_extra("dev") | read_extra("case_manager")
-    modules = third_party_imports(REPO / "services" / "case_manager" / "src" / "eval")
+    modules = third_party_imports(REPO / "services" / "case_manager" / "src" / "case_manager" / "eval")
     missing = {DISTRIBUTION.get(m, m.replace("_", "-")) for m in modules} - declared
     assert not missing

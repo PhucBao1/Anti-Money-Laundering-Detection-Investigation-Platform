@@ -2,8 +2,8 @@
 qa.ask() — a free-form question over one case, grounded the same way the automatic write-up is.
 """
 
-from libs.schemas.pydantic_models.case import Case
-from services.case_manager.src import qa
+from fincrime_core.contracts.case import Case
+from case_manager import qa
 from tests.factories import decision_event
 
 SENDER = "0121523_80D1BD2F0"
@@ -26,7 +26,7 @@ def _stub(monkeypatch, answers):
         calls["n"] += 1
         return dict(answer)
 
-    monkeypatch.setattr("services.case_manager.src.qa.llm.complete_with", complete_with)
+    monkeypatch.setattr("case_manager.qa.llm.complete_with", complete_with)
     return calls
 
 
@@ -66,7 +66,7 @@ def test_a_dead_model_server_ships_a_refusal_not_a_crash(monkeypatch):
     def explode(_system, _content):
         raise ConnectionError("model server unreachable")
 
-    monkeypatch.setattr("services.case_manager.src.qa.llm.complete_with", explode)
+    monkeypatch.setattr("case_manager.qa.llm.complete_with", explode)
 
     result = qa.ask(_case(), "Vì sao case này bị gắn cờ?")
 

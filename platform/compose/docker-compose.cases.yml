@@ -81,7 +81,7 @@ services:
 
   case-consumer:
     <<: *case-manager
-    command: python -m services.case_manager.src.consumer
+    command: python -m case_manager.consumer
     environment:
       <<: *case-environment
     healthcheck:

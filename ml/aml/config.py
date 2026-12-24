@@ -40,7 +40,7 @@ BASE_FEATURES = [
 # CYCLE chain accounts within hours, GATHER-SCATTER funnels and fans out. A lifetime
 # degree cannot distinguish a busy legitimate hub from a mule mid-burst.
 VELOCITY_FEATURES = [
-    # sender side — services/streaming_engine/core/sql/views/sender_velocity_1h.sql
+    # sender side — services/streaming_engine/src/streaming_engine/sql/views/sender_velocity_1h.sql
     "tx_count_1h", "total_amount_1h", "avg_amount_1h", "max_amount_1h",
     "distinct_receivers_1h", "distinct_banks_1h", "cross_bank_ratio_1h",
     # receiver side — receiver_fanin_1h.sql. The GATHER half, invisible from the sender.

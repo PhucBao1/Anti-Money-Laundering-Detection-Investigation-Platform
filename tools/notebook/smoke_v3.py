@@ -84,7 +84,7 @@ print(f"  margin_grid     : {bundle['margin_grid'].shape}")
 print(f"  threshold       : {bundle['threshold']:.4f}  (a margin)")
 print(f"  metrics keys    : {len(metrics)}")
 
-from libs.features.aml import GRAPH_FEATURE_COLUMNS                    # noqa: E402
+from fincrime_core.features.aml import GRAPH_FEATURE_COLUMNS                    # noqa: E402
 assert bundle["feature_columns"] == list(GRAPH_FEATURE_COLUMNS), \
     "the notebook's column list does not match the platform's 91-feature contract"
 assert bundle["model"].n_features_ == 91

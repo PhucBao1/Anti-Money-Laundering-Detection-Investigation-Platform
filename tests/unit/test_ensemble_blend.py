@@ -14,7 +14,7 @@ best model on this platform turns off and nothing else changes.
 import numpy as np
 import pytest
 
-from ml.aml.calibration import MarginRanker
+from fincrime_core.scoring.calibration import MarginRanker
 
 
 class FakeHead:
@@ -36,9 +36,9 @@ class FakeHead:
 
 @pytest.fixture
 def ensemble(monkeypatch):
-    import services.model_serving.src.services.ensemble_service as module
+    import model_serving.services.ensemble_service as module
 
-    from libs.features.aml import FEATURE_COLUMNS
+    from fincrime_core.features.aml import FEATURE_COLUMNS
 
     rng = np.random.default_rng(0)
     bundle = {
@@ -59,7 +59,7 @@ def ensemble(monkeypatch):
     }
     # The real 27 columns: feature_vector() reads every one of them, and a fixture that
     # short-changed it would be testing a different function than the one that ships.
-    from libs.features.aml import FEATURE_COLUMNS
+    from fincrime_core.features.aml import FEATURE_COLUMNS
     features = {name: 1.0 for name in FEATURE_COLUMNS}
 
     monkeypatch.setattr(module, "get_bundle", lambda: bundle)
@@ -173,7 +173,7 @@ def test_a_91_feature_model_is_handed_the_embeddings(ensemble, monkeypatch):
     The two Redis reads are NOT duplicated — the same h_src and h_dst go to the GBM's feature
     vector and to the GraphSAGE head. A bundle that wants neither pays for neither.
     """
-    from libs.features.aml import GRAPH_FEATURE_COLUMNS
+    from fincrime_core.features.aml import GRAPH_FEATURE_COLUMNS
 
     module, bundle = ensemble
     bundle["feature_columns"] = list(GRAPH_FEATURE_COLUMNS)
@@ -221,8 +221,8 @@ def test_a_missing_embedding_is_counted(monkeypatch):
     latency is normal, the response shape is unchanged — the graph model simply goes quiet.
     A few percent is healthy (genuinely new accounts). Ninety percent is a dead batch job.
     """
-    from services.model_serving.src.core.metrics import GNN_EMBEDDING_MISSES
-    from services.model_serving.src.services import redis_feature_service as svc
+    from model_serving.core.metrics import GNN_EMBEDDING_MISSES
+    from model_serving.services import redis_feature_service as svc
 
     class Empty:
         def mget(self, keys):

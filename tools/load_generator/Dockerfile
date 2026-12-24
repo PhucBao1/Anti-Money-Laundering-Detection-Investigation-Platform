@@ -1,7 +1,8 @@
 FROM python:3.10-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/libs/fincrime_core/src
 
 WORKDIR /app
 
@@ -20,8 +21,7 @@ COPY tools/load_generator/ /app/tools/load_generator/
 RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
-# Stay at /app: src/main.py resolves libs/ and the Avro schema relative to the
-# repo root, and the dataset is expected as a bind mount at /app/data.
+# The dataset is expected as a bind mount at /app/data.
 WORKDIR /app
 
 # Broker/registry/dataset come from env (KAFKA_BROKER, SCHEMA_REGISTRY_URL,

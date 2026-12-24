@@ -10,7 +10,7 @@ UV=(uv pip compile --quiet --python-version 3.10
 mkdir -p requirements
 {
   echo "--extra-index-url https://download.pytorch.org/whl/cpu"
-  "${UV[@]}" pyproject.toml libs/pyproject.toml --torch-backend cpu \
+  "${UV[@]}" pyproject.toml libs/fincrime_core/pyproject.toml --torch-backend cpu \
     --extra ingestion --extra serving --extra materializer --extra case_manager \
     --extra rag --extra spark --extra ml --extra tools --extra dev
 } > requirements/dev.lock.tmp
@@ -24,5 +24,5 @@ for service in ingestion_api model_serving case_manager feature_materializer; do
   dir="services/$service"
   # The local library is installed from source, so only its dependencies are pinned.
   grep -v '^-e' "$dir/requirements.txt" \
-    | "${UV[@]}" - libs/pyproject.toml --constraint "$constraints" > "$dir/requirements.lock"
+    | "${UV[@]}" - libs/fincrime_core/pyproject.toml --constraint "$constraints" > "$dir/requirements.lock"
 done

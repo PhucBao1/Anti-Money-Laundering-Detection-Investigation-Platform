@@ -1,7 +1,7 @@
 """
 The bytes between the batch job and the scoring API.
 
-The writer (`tools/materialize_gnn_embeddings.py`) and the reader
+The writer (`pipelines/jobs/materialize_gnn_embeddings.py`) and the reader
 (`model_serving.redis_feature_service`) never import each other, ship in different images, and
 are deployed at different times. That is exactly the shape of two bugs this platform has
 already paid for:
@@ -19,7 +19,7 @@ the dtype and the length live in one module and both sides import them.
 import numpy as np
 import pytest
 
-from libs.features.embeddings import (
+from fincrime_core.features.embeddings import (
     EMBEDDING_DIM,
     EMBEDDING_DTYPE,
     build_embedding_key,
@@ -91,5 +91,5 @@ def test_the_head_and_the_wire_format_agree_on_the_dimension():
     is not moved with it, every lookup returns the wrong number of floats — so the registry
     refuses such a bundle at load. This pins the contract the registry checks against.
     """
-    from services.model_serving.src.services import model_registry
+    from model_serving.services import model_registry
     assert model_registry.EMBEDDING_DIM == EMBEDDING_DIM == 32

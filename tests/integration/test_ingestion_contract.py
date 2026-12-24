@@ -13,20 +13,19 @@ import io
 import json
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import fastavro
 import pytest
 from fastapi.testclient import TestClient
 
-import services.ingestion_api.src.services.kafka_service as kafka_service
-from services.ingestion_api.src.core.config import settings
-from services.ingestion_api.src.main import app
+import ingestion_api.services.kafka_service as kafka_service
+from ingestion_api.core.config import settings
+from ingestion_api.main import app
+from fincrime_core.contracts.avro import TRANSACTION_SCHEMA
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 AVRO_SCHEMA = fastavro.parse_schema(
-    json.loads((REPO_ROOT / "libs" / "schemas" / "avro" / "transaction_v2.avsc").read_text())
+    json.loads(TRANSACTION_SCHEMA.read_text())
 )
 
 VALID_TRANSACTION = {
@@ -47,7 +46,7 @@ VALID_TRANSACTION = {
 def _schema_on_disk(monkeypatch):
     """The lifespan now fails fast on a missing schema, so point it at the real one."""
     monkeypatch.setenv("AVRO_SCHEMA_PATH",
-                       str(REPO_ROOT / "libs" / "schemas" / "avro" / "transaction_v2.avsc"))
+                       str(TRANSACTION_SCHEMA))
     monkeypatch.setattr(kafka_service.SchemaRegistryClient, "register_schema",
                         lambda *_args, **_kwargs: 1)
 
