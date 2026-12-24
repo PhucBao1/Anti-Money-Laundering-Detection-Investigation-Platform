@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+*.gif binary
+*.jar binary
+*.jpg binary
+*.pkl binary
+*.png binary
