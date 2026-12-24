@@ -6,7 +6,7 @@ Lý do phía sau các lựa chọn trong code. Comment trong code trỏ về đ�
 
 ## Investigation agent
 
-`services/case_manager/src/agent.py`
+`services/case_manager/src/case_manager/agent.py`
 
 **Quyết định.** Dùng một chuỗi bước cố định: gom bằng chứng, soạn, kiểm tra. Hỏng thì soạn lại một lần, hỏng nữa thì vụ việc mở mà không có bài viết. Bước soạn gồm ba lần gọi model nối tiếp:
 
@@ -25,7 +25,7 @@ Lý do phía sau các lựa chọn trong code. Comment trong code trỏ về đ�
 
 ## Guardrails
 
-`services/case_manager/src/guardrails.py`
+`services/case_manager/src/case_manager/guardrails.py`
 
 | Kiểm tra | Chặn gì |
 |---|---|
@@ -39,7 +39,7 @@ Lý do phía sau các lựa chọn trong code. Comment trong code trỏ về đ�
 
 ## Ring queries
 
-`services/case_manager/src/graph.py`, `pipelines/graph/find_rings.py`
+`services/case_manager/src/case_manager/graph.py`, `pipelines/graph/find_rings.py`
 
 **Vòng tiền không được làm feature của model.** Vòng A→B→C→A chỉ tồn tại khi lần chuyển cuối xảy ra. Gắn nhãn "nằm trong vòng" cho lần chuyển đầu là dùng thông tin tương lai: điểm lúc train đẹp nhưng lúc chạy thật không tính được. Câu hỏi hợp lệ là: *giao dịch này có khép một vòng không*, vì mọi lần chuyển khác đều đã xảy ra.
 
@@ -67,7 +67,7 @@ Vì vậy `MAX_HOPS = 10` cho truy vấn theo yêu cầu. Cách đi từng bư�
 
 ## Account edges
 
-`services/case_manager/src/lakehouse.py`, `pipelines/spark/account_edges.py`
+`services/case_manager/src/case_manager/lakehouse.py`, `pipelines/spark/account_edges.py`
 
 **Quyết định.** Bảng `gold.account_edges` ghi mỗi giao dịch hai lần, mỗi đầu tài khoản một dòng, chia 256 nhóm theo tài khoản.
 
@@ -77,7 +77,7 @@ Vì vậy `MAX_HOPS = 10` cho truy vấn theo yêu cầu. Cách đi từng bư�
 
 ## Retrieval
 
-`memory.py`, `semantic.py`, `regulatory.py` trong `services/case_manager/src/`
+`memory.py`, `semantic.py`, `regulatory.py` trong `services/case_manager/src/case_manager/`
 
 | Câu hỏi | Cách tìm |
 |---|---|
