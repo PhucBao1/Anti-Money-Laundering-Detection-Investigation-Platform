@@ -65,7 +65,7 @@ overall system architecture:
   │    ├── graph/                 /* ring / money-mule detection */
   │    └── dbt/ quality/ rag/ airflow/
   ├── platform/
-  │    ├── compose/               /* docker-compose.{infra,apps,monitor,batch,graph,llm}.yml */
+  │    ├── compose/               /* docker-compose.{infra,apps,cases,monitor,batch,graph,llm}.yml */
   │    └── iac/azure/             /* Terraform */
   ├── libs/features/               /* shared feature contract */
   ├── tools/                       /* eval_gate, promotion_gate, blend_gate */
@@ -75,12 +75,19 @@ overall system architecture:
 
 ## II. Run the platform locally with Docker Compose
 
-Create the shared network first — every compose file joins it as external:
+First time only — create `.env` with random secrets, then fetch the model (or train a stand-in):
 ```bash
-make network
+make env
+make bootstrap SOURCE=/path/to/artifacts   # or: make dev-model
 ```
 
-Streaming path only (ingestion → Kafka → Flink → Redis → serving):
+The smallest useful set, about 2.5 GB: a transfer is scored and opens a case.
+```bash
+make up-core
+make e2e
+```
+
+With streaming features (Flink) and the lakehouse, about 3 GB more:
 ```bash
 make up
 ```
@@ -105,8 +112,11 @@ Wait for every service to report `/ready`:
 make smoke
 ```
 
-Ingestion API runs at `localhost:8000`, the scoring API at `localhost:8002`, Kong's single entry
-point at `localhost:8080`, MLflow at `localhost:5000`, Grafana at `localhost:3000`, Jaeger at
+`make e2e-outages` stops Kafka, the database and the services in turn, and checks that every flagged
+transfer still gets its case.
+
+Ingestion API runs at `localhost:8000`, the scoring API at `localhost:8002`, the case API at
+`localhost:8003`, Keycloak at `localhost:8180`, Kong's single entry point at `localhost:8080`, MLflow at `localhost:5000`, Grafana at `localhost:3000`, Jaeger at
 `localhost:16686`.
 
 #### Neo4j — the transaction graph
