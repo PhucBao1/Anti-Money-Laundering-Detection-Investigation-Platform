@@ -367,9 +367,9 @@ Khi mở rộng thành platform, thư mục thêm vào và tên `fincrime_core` 
 
 ## 10. Lộ trình
 
-> Phần sản phẩm được mở rộng thành sáu slice trong [product/ROADMAP](product/ROADMAP.md). Các giai đoạn dưới đây vẫn là thứ tự cho việc sửa lỗi và dời repo.
+> Phần sản phẩm được mở rộng thành sáu slice trong [product/ROADMAP](product/ROADMAP.md). Các giai đoạn dưới đây là danh sách việc chi tiết. **Thứ tự làm đã đổi ngày 25/12/2026**: xem [ROADMAP, Thứ tự làm](product/ROADMAP.md#thứ-tự-làm). Số giai đoạn giữ nguyên để không gãy tham chiếu.
 
-Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi logic; xong giai đoạn mới sang tiếp.
+Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi logic; xong bước này mới sang bước tiếp.
 
 ### Giai đoạn 0. Nền an toàn
 
@@ -433,7 +433,7 @@ Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi 
 - [ ] ADR cho Neo4j, Feast, Azure, Kong: giữ hay gỡ, kèm số đo.
 - [ ] Viết lại README theo bài toán.
 
-**Vì sao dời thư mục đứng sau bài toán mới:** giai đoạn 3 quyết định module nào tồn tại. Dời trước thì có nguy cơ dời hai lần.
+**Dời thư mục giờ làm trước giai đoạn 3.** Module cần có đã chốt trong [TARGET_ARCHITECTURE](architecture/TARGET_ARCHITECTURE.md), nên rủi ro dời hai lần đã giảm; đổi lại, giao diện và AI được viết thẳng vào chỗ đúng.
 
 ---
 
@@ -443,7 +443,7 @@ Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi 
 |---|---|---|
 | Điểm số giảm mạnh sau khi bỏ phần đuôi | Cao | Chấp nhận và ghi rõ; đó mới là số thật |
 | Dữ liệu tổng hợp không nói gì về ngân hàng thật | Cao | Ghi ở đầu mọi bảng kết quả |
-| Phạm vi phình to vì làm một mình | Cao | Cổng quyết định sau giai đoạn 2; danh sách không làm ở 4.5 |
+| Phạm vi phình to vì làm một mình | Cao | Bản đầu chốt trong [PRD](product/PRD.md); danh sách không làm ở 4.5 |
 | Pickle không nạp được sau khi dời | Cao | Shim và test nạp model cũ |
 | Lệch feature giữa train và serving | Cao | Test parity chạy ở mọi PR |
 | Hiểu sai luật | Trung bình | Đây là mô phỏng, không phải tư vấn pháp lý; cần người có chuyên môn đọc nếu dùng thật |

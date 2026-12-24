@@ -1,15 +1,39 @@
 # Lộ trình theo slice
 
-> Trạng thái: Draft · Ngày: 24/12/2026
-> Nguồn: [PLATFORM_SCOPE](PLATFORM_SCOPE.md) (phạm vi, clone gì, khác gì) · [PRODUCT_RESEARCH](PRODUCT_RESEARCH.md) (lõi AML) · [BUSINESS_WORKFLOWS](BUSINESS_WORKFLOWS.md) · [PAIN_POINTS](PAIN_POINTS.md) · [AGENT_IMPACT](AGENT_IMPACT.md) · [UI_UX](../ui/UI_UX.md) · [TARGET_ARCHITECTURE](../architecture/TARGET_ARCHITECTURE.md) · [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md) (lỗi B1–B10 và cách dời repo)
+> Trạng thái: Draft · Ngày: 24/12/2026, xếp lại thứ tự 25/12/2026
+> Nguồn: [PRD](PRD.md) (bản đầu gồm gì) · [PLATFORM_SCOPE](PLATFORM_SCOPE.md) (phạm vi, clone gì, khác gì) · [PRODUCT_RESEARCH](PRODUCT_RESEARCH.md) (lõi AML) · [BUSINESS_WORKFLOWS](BUSINESS_WORKFLOWS.md) · [PAIN_POINTS](PAIN_POINTS.md) · [AGENT_IMPACT](AGENT_IMPACT.md) · [UI_UX](../ui/UI_UX.md) · [TARGET_ARCHITECTURE](../architecture/TARGET_ARCHITECTURE.md) · [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md) (lỗi B1–B10 và cách dời repo)
 
 ## Nguyên tắc
 
 - Mỗi slice đi từ dữ liệu tới màn hình và kết thúc bằng một demo chạy được kèm số đo.
-- Slice 0 chặn mọi slice sau. Slice 1 chặn mọi slice còn lại. Slice 5 có thể làm trước slice 4.
+- Slice là **nhóm tính năng**. Thứ tự làm nằm ở bảng [Thứ tự làm](#thứ-tự-làm), vì một slice có thể chia ra nhiều bước.
 - Slice nào cũng có phần giao diện, test Playwright và biên bản chốt ghi cả tiêu chí **không đạt**.
 - Mỗi model hoặc agent mới phải thắng cách đơn giản hơn trên cùng dữ liệu; không thắng thì ghi lại kết quả và dừng.
-- Viết PRD cho một slice ngay trước khi làm, không viết trước cả bảy.
+- PRD chung ở [PRD.md](PRD.md). Mỗi bước có tính năng mới (từ bước 3) thêm một PRD ngắn, viết ngay trước khi làm.
+
+## Thứ tự làm
+
+| Bước | Việc | Gồm | Xong khi |
+|---|---|---|---|
+| **1. Nền chạy được** (đang làm) | Dọn repo, lấy lại file thiếu, sửa lỗi, đăng nhập | Slice 0 trừ phần đo lại model và B10; US-1.9 | Một giao dịch thử thành vụ việc có điểm, giờ, tiền đúng |
+| **2. Sắp lại cấu trúc** | Dời thư mục, luật import | [Giai đoạn 4 của RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình) | Luồng ở bước 1 và mọi test cho kết quả như trước |
+| **3. Giao diện và vụ việc** | Hàng đợi theo khách, chi tiết, duyệt hai người | US-1.1, 1.4 đến 1.7, 1.10 đến 1.14 | Xử lý xong một vụ trên giao diện |
+| **4. Trợ lý AI** | Tóm tắt, hỏi đáp, nháp báo cáo | Slice 3; phần nào vào bản đầu thì xem [PRD](PRD.md#3-bản-đầu-gồm-gì) | Nháp được duyệt, mọi số truy được về bằng chứng |
+| **5. Luật và đồ thị** | Cấu hình luật, chạy thử luật, đồ thị toàn màn hình | US-2.6, 2.8, 2.9 | Đổi ngưỡng không sửa code, thấy trước tác động |
+| **6. Đo lại và nâng model** | Đo lại model cũ trước, rồi mới thêm feature và model | Giai đoạn 2 của RESTRUCTURE_PLAN, B10; US-1.2, 1.3, 1.8, 2.1 đến 2.5, 2.7 | `docs/results.md` tái tạo bằng một lệnh |
+| **7. Mở rộng** | Lừa đảo, biết khách hàng, quản trị | Slice 4, 5, 6 | Theo từng slice |
+
+**Bản đầu là bước 1–4.**
+
+**Vì sao thứ tự này**
+- **Dời repo ở bước 2:** bước 1 cho một luồng chạy thật để kiểm việc dời, và giao diện, AI được viết thẳng vào chỗ đúng.
+- **Model ở bước 6:** các phần khác chỉ lấy điểm qua API, nên thay model sau không phải sửa lại chúng.
+- **Gom theo khách nằm ở bước 3, không để sau:** bản mẫu hiển thị theo khách. Làm giao diện theo giao dịch trước thì phải làm lại.
+
+**Điều kiện đi kèm**
+- Trước bước 6, không dùng số đo cũ (như PR-AUC 0,570) để giới thiệu hay so sánh, vì tập test bị méo.
+- Không thêm feature hay model mới trước khi đo lại model cũ.
+- Nếu sau bước 6 model không hơn luật đơn giản, dùng luật và ghi lại kết quả.
 
 ## Tổng quan
 
@@ -27,14 +51,14 @@
 
 ## Slice 0. Nền tin được
 
-Chính là giai đoạn 0, 1 và 2 của [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình).
+Chính là giai đoạn 0, 1 và 2 của [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình). Phần đo lại (giai đoạn 2 và B10) làm ở bước 6.
 
 - Khóa phiên bản, xuống dòng LF, lấy lại file thiếu, ghi mốc test.
 - Sửa B1, B2, B3, B7, B8, B9, B10.
 - Đo lại trên phần chính 01–16/09, tách phần đuôi.
 - Chốt khuôn tín hiệu chung, chuẩn lỗi API và envelope sự kiện. Viết ADR 1–4.
 
-**Xong khi:** một giao dịch thử tạo ra case có điểm khác 0; `docs/results.md` tái tạo bằng một lệnh.
+**Xong khi:** một giao dịch thử tạo ra case có điểm khác 0 (bước 1); `docs/results.md` tái tạo bằng một lệnh (bước 6).
 
 ## Slice 1. Hàng đợi và console
 
@@ -175,17 +199,16 @@ Theo thứ tự: gian lận mở tài khoản, chiếm tài khoản, rồi mới
 
 ---
 
-## Khớp với việc dời repo
+## Khớp với RESTRUCTURE_PLAN
 
-| Giai đoạn trong RESTRUCTURE_PLAN | Slice |
+| Giai đoạn trong RESTRUCTURE_PLAN | Bước |
 |---|---|
-| 0, 1, 2 | 0 |
-| 3 | 1 |
-| 4 (dời thư mục, luật import) | Giữa slice 1 và slice 2 |
-| 5 | Chia vào 3 và 6 |
-
-Dời thư mục ngay sau slice 1 để ML/DL và agent mới được viết thẳng vào chỗ đúng.
+| 0, 1 | 1 |
+| 4 (dời thư mục, luật import) | 2 |
+| 3 (gom theo khách, hàng đợi, duyệt) | 3; phần hồ sơ khách theo ngày, model và nối nhãn sang bước 6 |
+| 5 | Chia vào 3, 4 và 7 |
+| 2 (đo lại model) | 6 |
 
 ## Nếu chỉ đủ sức làm một phần
 
-Làm **0 → 1 → dời repo → 2 (M2, M3) → 3**. Phần này đã đủ dữ liệu, ML, DL, agent và giao diện. Thêm slice 4 thì mới thành platform FinCrime; slice 5 và 6 làm nó đầy đủ.
+Làm hết **bước 1–4** là có một sản phẩm dùng được trọn vẹn. Thêm bước 6 thì có phần ML/DL đo được. Thêm slice 4 thì mới thành platform FinCrime; slice 5 và 6 làm nó đầy đủ.

@@ -4,6 +4,25 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · PRD và thứ tự làm mới
+
+**Đã làm**
+- Viết [PRD](product/PRD.md) một trang: bản đầu gồm gì, chưa gồm gì, thế nào là đạt.
+- Xếp lại [lộ trình](product/ROADMAP.md) thành 7 bước. Số slice, số giai đoạn và mã yêu cầu giữ nguyên.
+
+**Quyết định**
+- Dời cấu trúc repo lên bước 2, đo lại model xuống bước 6, theo ý chủ repo.
+- Gom cảnh báo theo khách kéo lên bước 3 cùng giao diện, vì bản mẫu hiển thị theo khách.
+- Dọn comment tạm dừng sau `case_manager`; phần còn lại nằm trong bước 1.
+
+**Kiểm tra**
+- Link trong `docs/`: không link nào hỏng. Mọi yêu cầu của slice 1 và 2 đều thuộc đúng một bước.
+
+**Còn lại**
+- Chủ repo duyệt PRD. Chốt N, k, dịch vụ LLM và người chấm bộ đánh giá AI (PRD mục 6).
+
+---
+
 ## 2026-12-25 · Dọn comment, bước 1: `services/case_manager`
 
 **Đã làm**
