@@ -61,8 +61,8 @@ serving = [
 
 streaming = [
     "apache-flink==1.19.1",
-    # The SQL job needs no Redis, but the Python UDFs read the online store.
-    "redis>=4.5.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.10.0",
 ]
 
 materializer = [

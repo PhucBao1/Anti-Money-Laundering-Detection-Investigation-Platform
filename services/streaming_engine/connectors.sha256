@@ -1,0 +1,6 @@
+f46f69333445c598eba9e5068b0a58dd2b4ba797738fd0fd3ee4e862fe281691  flink-sql-connector-kafka-3.3.0-1.19.jar
+31a8a402ad6ffeba67b655bc6998c707d593bff866de1ce76a17a8194d8bfb22  flink-sql-avro-confluent-registry-1.19.1.jar
+d0b3fc51623e7091b4d5db96178d8ed79102e51a93f649e3ce82ee4471c080ab  iceberg-flink-runtime-1.19-1.6.1.jar
+d14a49ced66a20cbd30f73ebb379646248d784fc5cd49d7295d36524380330e3  iceberg-aws-bundle-1.6.1.jar
+a2644cbfba1baa145ff7e8c8ef582a6eed7a7ec4ca792f7f054122bdec756268  postgresql-42.7.3.jar
+492b2a559f2a1dad3808b51d9a26a575dbb1202004c9f85f5059c520e0632127  flink-shaded-hadoop-2-uber-2.8.3-10.0.jar

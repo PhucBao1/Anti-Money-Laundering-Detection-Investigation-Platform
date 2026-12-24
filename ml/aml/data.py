@@ -14,7 +14,6 @@ LEAKAGE DISCIPLINE (why the code looks the way it does)
    to val/test. Fitting either on the full frame leaks the test-period distribution.
 
 3. No target encoding; raw identifiers (src/dst) are graph keys, never features.
-   See ml.evaluation.leakage_audit.
 
 4. Temporal 3-way split, past -> future:
        train -> fit
