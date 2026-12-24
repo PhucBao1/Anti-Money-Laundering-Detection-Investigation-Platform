@@ -21,6 +21,9 @@ COPY --chown=appuser:appuser ml/ /app/ml/
 COPY --chown=appuser:appuser artifacts/aml_lgbm.pkl /app/artifacts/aml_lgbm.pkl
 COPY --chown=appuser:appuser services/model_serving/ /app/services/model_serving/
 
+# Holds the audit outbox. A volume mounted here inherits this ownership.
+RUN mkdir -p /app/data && chown appuser:appuser /app/data
+
 USER appuser
 
 EXPOSE 8001
@@ -28,4 +31,4 @@ EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/ready')"]
 
-CMD ["uvicorn", "services.model_serving.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2"]
+CMD ["uvicorn", "services.model_serving.main:app", "--host", "0.0.0.0", "--port", "8001"]

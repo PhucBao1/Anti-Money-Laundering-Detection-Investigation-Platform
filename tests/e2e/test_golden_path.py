@@ -10,7 +10,7 @@ streaming paths do, so it exercises the real feature lookup, the real model, and
 real rules engine — not mocks. When the platform is not up (the usual case in unit CI)
 every test skips rather than fails, so `pytest tests/` stays green without Docker.
 
-    make up && make smoke && pytest tests/e2e
+    make up-core && make e2e
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-SCORING_URL = "http://localhost:8002"
+SCORING_URL = f"http://localhost:{os.getenv('SCORING_PORT', '8002')}"
 API_KEY = os.environ.get("API_KEY", "")
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 
@@ -39,7 +39,7 @@ def _reachable() -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not _reachable(), reason="scoring API not up; run `make up` for the E2E path")
+    not _reachable(), reason="scoring API not up; run `make up-core` for the E2E path")
 
 
 def _node(pair):

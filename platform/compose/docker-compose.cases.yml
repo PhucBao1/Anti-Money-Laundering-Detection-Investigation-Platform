@@ -1,0 +1,95 @@
+# Case management: its database, the identity provider, the API and the audit-event consumer.
+
+x-case-manager: &case-manager
+  build:
+    context: ../..
+    dockerfile: services/case_manager/Dockerfile
+  image: fraud-case_manager:dev
+  networks:
+    - data-network
+  restart: unless-stopped
+  depends_on:
+    cases-db:
+      condition: service_healthy
+
+x-case-environment: &case-environment
+  CASES_DSN: postgresql://cases:${CASES_DB_PASSWORD:?set CASES_DB_PASSWORD in .env}@cases-db:5432/fraud_cases
+  KAFKA_BROKERS: broker:29092
+  # Ring evidence and write-ups are optional: without these the case opens with the rest.
+  NEO4J_URI: bolt://neo4j:7687
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+  LLM_ENABLED: ${LLM_ENABLED:-false}
+  LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+
+services:
+
+  cases-db:
+    image: pgvector/pgvector:0.8.0-pg16
+    environment:
+      POSTGRES_USER: cases
+      POSTGRES_PASSWORD: ${CASES_DB_PASSWORD:?set CASES_DB_PASSWORD in .env}
+      POSTGRES_DB: fraud_cases
+    ports:
+      - "127.0.0.1:${CASES_DB_PORT:-5434}:5432"
+    volumes:
+      - cases-data:/var/lib/postgresql/data
+    networks:
+      - data-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cases -d fraud_cases"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Development mode with an embedded database: the realm is re-imported from the repo.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.2
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      # Browsers and services reach Keycloak by different names but must see one issuer.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx384m
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ../infra/keycloak:/opt/keycloak/data/import:ro
+    networks:
+      - data-network
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  case-manager:
+    <<: *case-manager
+    ports:
+      - "127.0.0.1:${CASES_PORT:-8003}:8002"
+    environment:
+      <<: *case-environment
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8180}/realms/fincrime
+      OIDC_JWKS_URL: http://keycloak:8080/realms/fincrime/protocol/openid-connect/certs
+      OIDC_AUDIENCE: case-api
+
+  case-consumer:
+    <<: *case-manager
+    command: python -m services.case_manager.src.consumer
+    environment:
+      <<: *case-environment
+    healthcheck:
+      disable: true
+
+volumes:
+  cases-data:
+
+networks:
+  data-network:
+    name: fincrime-platform

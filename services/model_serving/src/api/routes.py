@@ -1,3 +1,4 @@
+import secrets
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Security
@@ -18,7 +19,7 @@ api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 def verify_api_key(key: str = Security(api_key_header)):
-    if key != settings.API_KEY:
+    if not secrets.compare_digest((key or "").encode(), settings.API_KEY.encode()):
         raise HTTPException(status_code=403, detail="Invalid or missing API key")
     return key
 

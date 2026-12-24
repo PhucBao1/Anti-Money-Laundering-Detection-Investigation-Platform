@@ -15,8 +15,8 @@ accepts (`PAYMENT_FORMATS` in the same file). Both endpoints take the same `Tran
 contract — see tests/load/README.md for the round-trip check that keeps this file honest.
 
 Local sanity check (Locust web UI, http://localhost:8089):
-  docker compose -f platform/compose/docker-compose.dev.yml up -d
-  API_KEY=fraud-detection-secret-key SERVING_HOST=http://localhost:8001 INGESTION_HOST=http://localhost:8000 \
+  make up-core
+  API_KEY=<from .env> SERVING_HOST=http://localhost:8002 INGESTION_HOST=http://localhost:8000 \
     locust -f tests/load/locustfile.py
 
 Stepped run for the Azure numbers (RPS/p50/p90/p99 at 50 -> 100 -> 200 -> 300 -> 500 users, the
@@ -34,7 +34,7 @@ import uuid
 
 from locust import HttpUser, LoadTestShape, between, task
 
-API_KEY = os.getenv("API_KEY", "fraud-detection-secret-key")
+API_KEY = os.environ["API_KEY"]
 # Ingestion is a separate Container App from serving, so it needs its own base URL — same reason
 # the old JMeter plan carried INGESTION_HOST/INGESTION_PORT alongside SERVING_HOST.
 #

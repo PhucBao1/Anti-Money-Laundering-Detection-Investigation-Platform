@@ -3,7 +3,7 @@ The one Spark session builder. Every job uses it, so every job reads and writes 
 same Iceberg catalog.
 
 The catalog is env-driven for a reason. In the platform it is JDBC metadata in
-Postgres over S3 data in MinIO. To run the medallion on real rows without standing up
+Postgres over data in S3-compatible storage. To run the medallion on real rows without standing up
 six containers — seed bronze from the CSV, then bronze -> silver -> gold — point it at
 a `hadoop` catalog rooted in a temp directory:
 
@@ -57,7 +57,7 @@ def create_spark_session(app_name: str = "fraud_platform") -> SparkSession:
     )
 
     if catalog_type == "jdbc":
-        # The platform: catalog metadata in Postgres, data in MinIO.
+        # The platform: catalog metadata in Postgres, data in S3-compatible storage.
         logger.info(f"Spark session ({app_name}): JDBC catalog over S3")
         builder = (
             builder
@@ -65,16 +65,16 @@ def create_spark_session(app_name: str = "fraud_platform") -> SparkSession:
             .config(f"spark.sql.catalog.{CATALOG}.uri",
                     os.getenv("ICEBERG_JDBC_URI",
                               "jdbc:postgresql://postgres-catalog:5432/iceberg_metadata"))
-            .config(f"spark.sql.catalog.{CATALOG}.jdbc.user", os.getenv("ICEBERG_JDBC_USER", "admin"))
+            .config(f"spark.sql.catalog.{CATALOG}.jdbc.user", os.environ["ICEBERG_JDBC_USER"])
             .config(f"spark.sql.catalog.{CATALOG}.jdbc.password",
-                    os.getenv("ICEBERG_JDBC_PASSWORD", "password"))
+                    os.environ["ICEBERG_JDBC_PASSWORD"])
             .config(f"spark.sql.catalog.{CATALOG}.s3.endpoint",
-                    os.getenv("S3_ENDPOINT", "http://minio:9000"))
+                    os.getenv("S3_ENDPOINT", "http://object-store:8333"))
             .config(f"spark.sql.catalog.{CATALOG}.s3.path-style-access", "true")
-            .config("spark.hadoop.fs.s3a.endpoint", os.getenv("S3_ENDPOINT", "http://minio:9000"))
+            .config("spark.hadoop.fs.s3a.endpoint", os.getenv("S3_ENDPOINT", "http://object-store:8333"))
             .config("spark.hadoop.fs.s3a.endpoint.region", "us-east-1")
-            .config("spark.hadoop.fs.s3a.access.key", os.getenv("AWS_ACCESS_KEY_ID", "admin"))
-            .config("spark.hadoop.fs.s3a.secret.key", os.getenv("AWS_SECRET_ACCESS_KEY", "password"))
+            .config("spark.hadoop.fs.s3a.access.key", os.environ["AWS_ACCESS_KEY_ID"])
+            .config("spark.hadoop.fs.s3a.secret.key", os.environ["AWS_SECRET_ACCESS_KEY"])
             .config("spark.hadoop.fs.s3a.path.style.access", "true")
             .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
             .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")

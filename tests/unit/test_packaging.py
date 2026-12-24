@@ -93,6 +93,7 @@ DISTRIBUTION = {
     "prometheus_client": "prometheus-client",
     "pydantic_settings": "pydantic-settings",
     "sklearn": "scikit-learn",
+    "jwt": "pyjwt",
     "yaml": "pyyaml",
     "psycopg2": "psycopg2-binary",
     "azure": "azure-monitor-opentelemetry-exporter",
@@ -175,6 +176,8 @@ def test_libs_declares_everything_it_imports():
         if not any(d.startswith(distribution) for d in declared):
             missing.add(distribution)
 
+    # libs/lakehouse imports it lazily, and only its users should carry it.
+    missing.discard("pyiceberg")
     assert not missing, f"libs/pyproject.toml does not declare {sorted(missing)}"
 
 

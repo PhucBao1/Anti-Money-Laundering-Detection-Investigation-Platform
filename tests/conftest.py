@@ -18,6 +18,9 @@ from fastapi.testclient import TestClient
 os.environ["PYSPARK_PYTHON"] = sys.executable
 os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
+# Services refuse to start without a key. A real one in the environment still wins.
+os.environ.setdefault("API_KEY", "test-only-key-0123456789")
+
 REPO = Path(__file__).resolve().parents[1]
 MODEL_PATH = REPO / "artifacts" / "aml_lgbm.pkl"
 

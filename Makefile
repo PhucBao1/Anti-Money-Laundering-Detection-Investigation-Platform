@@ -1,61 +1,41 @@
-.PHONY: help network up up-batch up-monitor up-full down down-v build ps logs \
-        smoke demo-fraud bench e2e \
-        bootstrap lock dev-model seed-bronze medallion medallion-clean test test-fast format lint clean
+.PHONY: help env bootstrap dev-model lock up-core up up-dev up-batch up-monitor up-full down \
+        down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
+        test test-fast format lint clean
 
-# ==============================================================================
-# Compose layout
+# One compose file per concern, combined with -f. There is no default docker-compose.yml, because
+# Docker would pick it up implicitly.
 #
-# One file per concern, composed with -f. There is deliberately no
-# docker-compose.yml: the file that used to sit there was a 555-line monolith that
-# redefined Kafka, Flink, Spark, MinIO and Airflow — all of which infra.yml and
-# batch.yml already provide — on a network of its own, so its containers could not
-# see the rest of the platform.
-#
-#   infra    Kafka + Schema Registry, Flink, Spark/Iceberg, MinIO, Redis
-#   apps     ingestion-api, scoring-api, feature-consumer, Kong
+#   infra    Kafka, schema registry, Flink, Iceberg catalog, object store, Spark, Redis
+#   apps     ingestion, scoring, feature materializer, Kong
+#   cases    case manager, its database, Keycloak
 #   monitor  MLflow, Prometheus, Grafana, Jaeger, Superset
-#   batch    Airflow (with its own Postgres + Redis)
-#
-# `make up` starts only what the end-to-end path needs. Airflow alone is six
-# containers plus a Postgres and a Redis, and it schedules batch jobs — nothing on
-# the streaming path waits for it. Spark is likewise batch-side. Start them
-# explicitly when you want them.
-#
-# Kafka Connect is gone: Flink writes the bronze Iceberg table directly, so there is
-# one streaming runtime instead of two.
-# ==============================================================================
+#   batch    Airflow, with its own Postgres and Redis
+#   graph    Neo4j      llm  Ollama
 COMPOSE_DIR := platform/compose
-NETWORK     := my_shared_network
-COMPOSE := docker compose --env-file .env -p fraud
+COMPOSE := docker compose --env-file .env -p fincrime
 
-INFRA   := -f $(COMPOSE_DIR)/docker-compose.infra.yml
-APPS    := -f $(COMPOSE_DIR)/docker-compose.apps.yml
-MONITOR := -f $(COMPOSE_DIR)/docker-compose.monitor.yml
-BATCH   := -f $(COMPOSE_DIR)/docker-compose.batch.yml
+compose_file = -f $(COMPOSE_DIR)/docker-compose.$(1).yml
+CORE    := $(call compose_file,infra) $(call compose_file,apps) $(call compose_file,cases)
+MONITOR := $(call compose_file,monitor)
+BATCH   := $(call compose_file,batch)
+FULL    := $(CORE) $(MONITOR) $(BATCH) $(call compose_file,graph) $(call compose_file,llm)
 
-# MLflow is in CORE, not just MONITOR. The registry is not a dashboard — scoring-api
-# loads its model FROM it (MODEL_SOURCE=registry), so it is a hard serving dependency.
-# It lives in the monitor FILE for historical reasons; what matters is that `make up`
-# starts it, because a scoring-api that cannot reach the registry does not serve.
-CORE := $(INFRA) $(APPS) $(MONITOR)
-FULL := $(INFRA) $(APPS) $(MONITOR) $(BATCH)
-
-# The end-to-end streaming path, and nothing else:
-#   producer -> Kafka(+Schema Registry) -> Flink -> Redis / Iceberg -> scoring-api
-# postgres-catalog + minio are the Iceberg catalog and its object store, which the
-# Flink sinks write to. `mc` seeds the bucket and exits.
-# Naming the services explicitly is what keeps Prometheus/Grafana/Superset out of `up`
-# even though the monitor file is now on the -f list.
-STREAM_SERVICES := broker schema-registry topics-setup postgres-catalog minio mc redis \
-                   flink-jobmanager flink-taskmanager flink-job-submitter \
-                   mlflow-db mlflow \
-                   fastapi-ingestion scoring-api feature-consumer
+# From a transaction to a case on someone's queue. About 2.5 GB of memory.
+CORE_SERVICES := broker topics-setup schema-registry redis \
+                 ingestion-api scoring-api feature-consumer \
+                 cases-db keycloak case-manager case-consumer
+# Flink and the lakehouse it writes. About 3 GB more.
+STREAM_SERVICES := $(CORE_SERVICES) postgres-catalog object-store bucket-setup \
+                   flink-jobmanager flink-taskmanager flink-job-submitter
 
 help:
+	@echo "make env         - create .env with random secrets (keeps existing values)"
 	@echo "make bootstrap   - fetch model + regulatory texts (SOURCE=dir or https url)"
 	@echo "make dev-model   - train a stand-in model when the real one is not available"
 	@echo "make lock        - regenerate the pinned dependency sets"
-	@echo "make up          - end-to-end streaming path only (no Airflow, no Spark)"
+	@echo "make up-core     - transaction -> score -> case; the smallest useful set"
+	@echo "make up          - up-core plus Flink and the lakehouse"
+	@echo "make up-dev      - up-core with hot reload"
 	@echo "make up-batch    - add Airflow"
 	@echo "make up-monitor  - add MLflow, Prometheus, Grafana, Jaeger"
 	@echo "make up-full     - everything"
@@ -64,9 +44,13 @@ help:
 	@echo "make smoke       - wait until every service on the E2E path is /ready"
 	@echo "make demo-fraud  - score an ordinary vs a money-mule transfer, live"
 	@echo "make bench       - ingestion throughput (msg/s) at max producer rate"
-	@echo "make e2e         - health-gate + Golden Path assertions against the live platform"
+	@echo "make e2e         - health-gate + end-to-end assertions against the live platform"
+	@echo "make e2e-outages - stop Kafka, the database... and check no case is lost"
 	@echo "make medallion   - seed bronze from the CSV, run bronze->silver->gold locally"
 	@echo "make test        - full suite;  make test-fast skips Spark and Flink"
+
+env:
+	python3 tools/make_env.py
 
 # Fetch the model and regulatory texts git does not carry, checking each checksum.
 # SOURCE is a directory or an https base URL.
@@ -80,26 +64,22 @@ dev-model:
 lock:
 	tools/lock.sh
 
-# Every compose file joins this network as `external`, so it must exist before any of
-# them start. `|| true` because `network create` fails when it already exists.
-network:
-	@docker network create $(NETWORK) 2>/dev/null || true
+up-core:
+	$(COMPOSE) $(CORE) up -d $(CORE_SERVICES)
 
-up: network
+up:
 	$(COMPOSE) $(CORE) up -d $(STREAM_SERVICES)
-	@echo ""
-	@echo "  ingestion  http://localhost:8000/ready"
-	@echo "  scoring    http://localhost:8002/ready"
-	@echo ""
-	@echo "  replay transactions:  python tools/load_generator/src/main.py --tps 200"
 
-up-batch: network
-	$(COMPOSE) $(BATCH) up -d
+up-dev:
+	$(COMPOSE) $(CORE) $(call compose_file,dev) up -d $(CORE_SERVICES)
 
-up-monitor: network
+up-batch:
+	$(COMPOSE) $(CORE) $(BATCH) up -d
+
+up-monitor:
 	$(COMPOSE) $(MONITOR) up -d
 
-up-full: network
+up-full:
 	$(COMPOSE) $(FULL) up -d
 
 down:
@@ -117,31 +97,19 @@ ps:
 logs:
 	$(COMPOSE) $(CORE) logs -f
 
-# ------------------------------------------------------------------------------
-# Golden Path: prove the end-to-end path works, and keep proving it.
-#
-# These run on the HOST, not inside compose, so they need two things the containers
-# get for free:
-#   REDIS_HOST=localhost   — .env says `redis`, which only resolves inside the network
-#   REDIS_PASSWORD         — make does not read .env; docker compose does
-# ------------------------------------------------------------------------------
-#   REDIS_PORT             — the container always listens on 6379, but the HOST publishes
-#                            REDIS_HOST_PORT, which is not 6379 when something else owns it
-#   API_KEY                — /decide is behind it, and it is no longer a literal in the test
-HOST_REDIS = REDIS_HOST=localhost \
-             REDIS_PORT="$(shell grep -E '^REDIS_HOST_PORT=' .env 2>/dev/null | cut -d= -f2- | grep . || echo 6379)" \
-             REDIS_PASSWORD="$(shell grep -E '^REDIS_PASSWORD=' .env 2>/dev/null | cut -d= -f2-)" \
-             API_KEY="$(shell grep -E '^API_KEY=' .env 2>/dev/null | cut -d= -f2-)"
+# These run on the host, so they use the published ports from .env.
+RUN_WITH_ENV = set -a; . ./.env; set +a; \
+	export REDIS_HOST=localhost REDIS_PORT="$$REDIS_HOST_PORT" PYTHONPATH=.;
 
 # Block until every service is actually ready to serve, not merely started. Run this
 # after `make up` before a demo or the E2E tests, or they race the platform coming up.
 smoke:
-	@bash scripts/healthcheck.sh
+	@$(RUN_WITH_ENV) bash scripts/healthcheck.sh
 
 # Score an ordinary transfer and a money-mule transfer against the live service. Seeds
 # the mule's state into Redis the way the pipeline does, then lets the model decide.
 demo-fraud:
-	@$(HOST_REDIS) PYTHONPATH=. python scripts/demo/inject_fraud.py
+	@$(RUN_WITH_ENV) python scripts/demo/inject_fraud.py
 
 # Ingestion throughput: replay a window into Kafka with no pacing and report msg/s.
 # ROWS bounds the in-memory sort; raise it for a longer, steadier measurement.
@@ -151,13 +119,17 @@ bench:
 # The Golden Path gate: health-gate the platform, then assert a real fraud-shaped
 # transaction is not approved and an ordinary one is. Skips cleanly when nothing is up.
 e2e: smoke
-	@$(HOST_REDIS) PYTHONPATH=. pytest tests/e2e -v
+	@$(RUN_WITH_ENV) pytest tests/e2e -v
+
+# Stops and restarts containers of this platform to prove no flagged transfer loses its case.
+e2e-outages: smoke
+	@$(RUN_WITH_ENV) E2E_OUTAGES=1 pytest tests/e2e/test_nothing_is_lost.py -v
 
 # ------------------------------------------------------------------------------
 # Run the medallion on real rows, without the platform.
 #
 # Seeds a real Iceberg bronze table from the source CSV against a `hadoop` catalog in
-# a temp directory — no broker, no MinIO, no Postgres — then runs bronze -> silver ->
+# a temp directory — no broker, no object store, no Postgres — then runs bronze -> silver ->
 # gold with the same job files the Airflow DAG submits. `make medallion-clean` deletes
 # the lot; nothing else on the machine is touched.
 #

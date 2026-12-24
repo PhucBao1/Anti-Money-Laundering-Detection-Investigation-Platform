@@ -18,7 +18,7 @@ import pytest
 
 psycopg2 = pytest.importorskip("psycopg2")
 
-DSN = os.getenv("CASES_DSN", "postgresql://admin:password@localhost:5433/fraud_cases")
+DSN = os.getenv("CASES_DSN", "")
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("CASES_DSN") and os.getenv("CI") == "true",

@@ -19,10 +19,6 @@ from libs.schemas.pydantic_models.case import Case, CaseOutcome, CaseStatus
 
 logger = logging.getLogger(__name__)
 
-DSN = os.getenv(
-    "CASES_DSN",
-    "postgresql://admin:password@localhost:5432/fraud_cases")
-
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 # Serialises migrations when the API and the consumer start together.
 _MIGRATION_LOCK = 7_240_001
@@ -30,7 +26,7 @@ _MIGRATION_LOCK = 7_240_001
 
 @contextmanager
 def connect(dsn: str = None):
-    conn = psycopg2.connect(dsn or DSN)
+    conn = psycopg2.connect(dsn or os.environ["CASES_DSN"])
     try:
         yield conn
         conn.commit()

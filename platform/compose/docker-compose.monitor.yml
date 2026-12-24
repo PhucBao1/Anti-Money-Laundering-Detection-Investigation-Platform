@@ -6,7 +6,6 @@ services:
 
   mlflow-db:
     image: postgres:15-alpine
-    container_name: mlflow-db
     environment:
       POSTGRES_DB: mlflow
       POSTGRES_USER: mlflow
@@ -14,7 +13,7 @@ services:
     volumes:
       - mlflow-db-data:/var/lib/postgresql/data
     networks:
-      - fraud-network
+      - data-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mlflow"]
       interval: 10s
@@ -30,9 +29,8 @@ services:
     build:
       context: ../infra/mlflow
     image: fraud-mlflow:3.12.0
-    container_name: mlflow
     ports:
-      - "5000:5000"
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
     # --default-artifact-root /mlruns was a container path handed out to CLIENTS. With a
     # local-filesystem artifact root the client writes to it DIRECTLY, so a trainer on
     # the host tried to write to its own /mlruns and died with PermissionError — after
@@ -53,7 +51,7 @@ services:
     volumes:
       - ../../mlruns:/mlruns
     networks:
-      - fraud-network
+      - data-network
     depends_on:
       mlflow-db:
         condition: service_healthy
@@ -65,12 +63,11 @@ services:
   # =====================================================
 
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus:v3.5.0
 
-    container_name: prometheus
 
     ports:
-      - "9090:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
 
     volumes:
       - ../infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
@@ -80,7 +77,7 @@ services:
       - ../infra/observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
 
     networks:
-      - fraud-network
+      - data-network
 
   # =====================================================
   # ALERTMANAGER — where an alert actually goes.
@@ -91,9 +88,8 @@ services:
   # =====================================================
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    container_name: alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
     volumes:
       - ../infra/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     environment:
@@ -117,7 +113,7 @@ services:
           --config.file=/etc/alertmanager/alertmanager.yml \
           --storage.path=/alertmanager
     networks:
-      - fraud-network
+      - data-network
     restart: unless-stopped
 
   # A receiver that always exists. Without one, an alert with no Slack webhook configured is an
@@ -125,7 +121,6 @@ services:
   # alert that never fired.
   alertmanager-sink:
     image: python:3.11-alpine
-    container_name: alertmanager-sink
     command:
       - python
       - -c
@@ -148,7 +143,7 @@ services:
 
         HTTPServer(("", 8080), Sink).serve_forever()
     networks:
-      - fraud-network
+      - data-network
     restart: unless-stopped
 
   # =====================================================
@@ -158,13 +153,12 @@ services:
   # =====================================================
 
   grafana:
-    image: grafana/grafana
+    image: grafana/grafana:12.1.0
 
 
-    container_name: grafana
 
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
 
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
@@ -173,7 +167,7 @@ services:
       - grafana-storage:/var/lib/grafana
 
     networks:
-      - fraud-network
+      - data-network
 
 
   # =====================================================
@@ -183,12 +177,9 @@ services:
   # =====================================================
 
   node-exporter:
-    image: prom/node-exporter
-    container_name: node-exporter
-    ports:
-      - "9100:9100"
+    image: prom/node-exporter:v1.9.1
     networks:
-      - fraud-network
+      - data-network
 
   # =====================================================
   # APACHE SUPERSET — Business Intelligence / Dashboards
@@ -197,9 +188,8 @@ services:
 
   superset:
     image: apache/superset:4.0.2
-    container_name: superset
     ports:
-      - "8088:8088"
+      - "127.0.0.1:${SUPERSET_PORT:-8088}:8088"
     environment:
       - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY:?set SUPERSET_SECRET_KEY in .env}
       - ADMIN_USERNAME=admin
@@ -209,7 +199,7 @@ services:
       - superset-data:/app/superset_home
       - ../infra/superset/init_superset.sh:/docker-entrypoint-initdb.d/init_superset.sh
     networks:
-      - fraud-network
+      - data-network
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8088/health"]
@@ -225,15 +215,12 @@ services:
 
   jaeger:
     image: jaegertracing/all-in-one:1.56
-    container_name: jaeger
     ports:
-      - "16686:16686"    # Jaeger UI
-      - "6831:6831/udp"  # Thrift UDP — receives spans from OpenTelemetry
-      - "14268:14268"    # HTTP collector (alternative ingestion)
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"    # Jaeger UI
     environment:
       - COLLECTOR_ZIPKIN_HOST_PORT=:9411
     networks:
-      - fraud-network
+      - data-network
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:16686/"]
@@ -247,6 +234,5 @@ volumes:
   superset-data:
 
 networks:
-  fraud-network:
-    external: true
-    name: my_shared_network
+  data-network:
+    name: fincrime-platform
