@@ -19,12 +19,16 @@ from confluent_kafka.schema_registry.avro import AvroSerializer
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
-DLQ_PATH     = "data/dlq_transactions.jsonl"
-ARCHIVE_PATH = "data/dlq_archived.jsonl"
+# The ingestion API's data volume, where it writes messages Kafka refused.
+DLQ_DIR = os.getenv("DLQ_DIR", "data")
+DLQ_PATH = f"{DLQ_DIR}/dlq_transactions.jsonl"
+# The batch being replayed. New failures keep going to DLQ_PATH meanwhile.
+CLAIMED_PATH = f"{DLQ_DIR}/dlq_claimed.jsonl"
+ARCHIVE_PATH = f"{DLQ_DIR}/dlq_archived.jsonl"
 KAFKA_TOPIC  = "transactions.raw"
 KAFKA_BROKERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:29092")
 SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL", "http://schema-registry:8081")
-AVRO_SCHEMA_PATH = "libs/schemas/avro/transaction_v2.avsc"
+AVRO_SCHEMA_PATH = os.getenv("AVRO_SCHEMA_PATH", "libs/schemas/avro/transaction_v2.avsc")
 
 # Metadata added by dlq_service.write_to_dlq() — not part of the Avro
 # contract, must be stripped before republishing to transactions.raw.
@@ -39,13 +43,19 @@ default_args = {
 
 
 def read_dlq(**ctx):
-    """Read DLQ file and push messages to XCom."""
-    if not os.path.exists(DLQ_PATH):
-        print(f"DLQ file not found: {DLQ_PATH}")
-        ctx["ti"].xcom_push(key="messages", value=[])
-        return 0
+    """Claim the DLQ file and push its messages to XCom.
 
-    with open(DLQ_PATH, "r") as f:
+    The rename is atomic, so a message written during the replay is never cleared with it. A
+    claimed file that is already there belongs to a run that failed, and is replayed first.
+    """
+    if not os.path.exists(CLAIMED_PATH):
+        if not os.path.exists(DLQ_PATH):
+            print(f"DLQ file not found: {DLQ_PATH}")
+            ctx["ti"].xcom_push(key="messages", value=[])
+            return 0
+        os.replace(DLQ_PATH, CLAIMED_PATH)
+
+    with open(CLAIMED_PATH, "r") as f:
         messages = [json.loads(line) for line in f if line.strip()]
 
     print(f"Read {len(messages)} messages from DLQ")
@@ -74,9 +84,7 @@ def validate_messages(**ctx):
 
 
 def republish_to_kafka(**ctx):
-    """
-    Publish valid messages back to Kafka topic
-    """
+    """Publish the valid messages, failing the task unless Kafka acknowledges every one."""
 
     valid = ctx["ti"].xcom_pull(key="valid", task_ids="validate_messages")
     if not valid:
@@ -97,6 +105,12 @@ def republish_to_kafka(**ctx):
         "enable.idempotence": True,
     })
 
+    failed = []
+
+    def on_delivery(err, _msg):
+        if err is not None:
+            failed.append(str(err))
+
     for msg in valid:
         # Strip DLQ-only metadata — not part of the Avro contract.
         record = {k: v for k, v in msg.items() if k not in DLQ_META_KEYS}
@@ -107,15 +121,18 @@ def republish_to_kafka(**ctx):
             topic=KAFKA_TOPIC,
             key=f"{record['from_bank']}_{record['from_account']}",
             value=record,
+            on_delivery=on_delivery,
         )
         producer.poll(0)
 
-    producer.flush()
+    undelivered = producer.flush(60)
+    if undelivered or failed:
+        raise RuntimeError(f"{undelivered} messages undelivered, {len(failed)} refused: {failed[:3]}")
     print(f"Republished {len(valid)} messages to {KAFKA_TOPIC}")
 
 
 def archive_processed(**ctx):
-    """Append processed messages to archive file and clear DLQ."""
+    """Append processed messages to the archive and delete the claimed batch."""
     valid   = ctx["ti"].xcom_pull(key="valid",   task_ids="validate_messages")
     invalid = ctx["ti"].xcom_pull(key="invalid", task_ids="validate_messages")
 
@@ -129,7 +146,8 @@ def archive_processed(**ctx):
     with open(ARCHIVE_PATH, "a") as f:
         f.write(json.dumps(entry) + "\n")
 
-    open(DLQ_PATH, "w").close()
+    if os.path.exists(CLAIMED_PATH):
+        os.remove(CLAIMED_PATH)
     print(f"Archived {len(valid) + len(invalid)} messages. DLQ cleared.")
 
 
@@ -137,7 +155,7 @@ with DAG(
     dag_id="reprocess_dlq",
     default_args=default_args,
     description="Manual DLQ reprocessing: read → validate → republish → archive",
-    schedule_interval=None,
+    schedule=None,
     start_date=datetime(2026, 1, 1),
     catchup=False,
     tags=["dlq", "kafka", "ops"],

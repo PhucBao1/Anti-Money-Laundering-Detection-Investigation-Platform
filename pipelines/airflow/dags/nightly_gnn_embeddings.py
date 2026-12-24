@@ -29,17 +29,17 @@ It does not retrain. The convolution WEIGHTS are frozen — new features, same m
 is `retrain_ml_model`, weekly, behind a promotion gate. A nightly cron must never be able to
 ship a new model, and keeping the two apart is what stops it.
 """
+import os
 from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
-from docker.types import Mount
+
+from platform_env import NETWORK, bind
 
 # torch + pyarrow + redis. NOT the Spark image: the convolutions are a tensor job, not a SQL
 # one. And not the serving image, which deliberately carries no torch at all.
 GNN_IMAGE = 'fraud-gnn:latest'
-
-HOST_ROOT = '/home/bao/BaoBao/Project1'
 
 default_args = {
     'owner': 'bao_ml_engineer',
@@ -60,25 +60,12 @@ def gnn_task(dag, task_id, command, memory='8g'):
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
         mount_tmp_dir=False,
         mounts=[
-            # Read-only: this container RUNS the repo's code, it does not own it. Airflow's own
-            # container already took ownership of pipelines/airflow/dags once by mounting it
-            # writable, and a container that can rewrite its own source is a container that can
-            # rewrite its own source.
-            Mount(source=f'{HOST_ROOT}/ml', target='/opt/workspace/ml',
-                  type='bind', read_only=True),
-            Mount(source=f'{HOST_ROOT}/libs', target='/opt/workspace/libs',
-                  type='bind', read_only=True),
-            Mount(source=f'{HOST_ROOT}/tools', target='/opt/workspace/tools',
-                  type='bind', read_only=True),
-            Mount(source=f'{HOST_ROOT}/data', target='/opt/workspace/data',
-                  type='bind', read_only=True),
-            # artifacts/ is the ONE writable mount: the checkpoint comes in, the embeddings
-            # parquet goes out.
-            Mount(source=f'{HOST_ROOT}/artifacts', target='/opt/workspace/artifacts',
-                  type='bind', read_only=False),
+            bind('ml'), bind('libs'), bind('tools'), bind('data'),
+            # The checkpoint comes in here and the embeddings parquet goes out.
+            bind('artifacts', read_only=False),
         ],
         environment={
             'PYTHONPATH': '/opt/workspace',
@@ -87,7 +74,7 @@ def gnn_task(dag, task_id, command, memory='8g'):
             # keyspace for an entire session, with no error raised anywhere.
             'REDIS_HOST': 'fraud-redis',
             'REDIS_PORT': '6379',
-            'REDIS_PASSWORD': '{{ var.value.get("REDIS_PASSWORD", "") }}',
+            'REDIS_PASSWORD': os.environ['REDIS_PASSWORD'],
         },
         mem_limit=memory,
         command=command,
