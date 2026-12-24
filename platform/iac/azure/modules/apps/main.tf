@@ -406,6 +406,11 @@ resource "azurerm_container_app" "case_manager_consumer" {
     key_vault_secret_id = var.secret_ids["kafka-connection"]
     identity            = var.identity_id
   }
+  secret {
+    name                = "sample-seed"
+    key_vault_secret_id = var.secret_ids["sample-seed"]
+    identity            = var.identity_id
+  }
 
   template {
     # A Kafka consumer group member: exactly one, always on (scale-to-zero would stop consuming
@@ -423,6 +428,10 @@ resource "azurerm_container_app" "case_manager_consumer" {
       env {
         name        = "CASES_DSN"
         secret_name = "cases-dsn"
+      }
+      env {
+        name        = "SAMPLE_SEED"
+        secret_name = "sample-seed"
       }
       env {
         name  = "KAFKA_BROKERS"

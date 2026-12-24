@@ -1,4 +1,4 @@
-.PHONY: help env bootstrap dev-model lock up-core up up-dev up-batch up-monitor up-full down \
+.PHONY: help env bootstrap dev-model parties lock up-core up up-dev up-batch up-monitor up-full down \
         down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
         test test-fast format lint clean
 
@@ -65,6 +65,11 @@ bootstrap:
 dev-model:
 	python tools/make_dev_model.py
 	@mkdir -p data/regulatory && touch data/regulatory/chunks.jsonl
+
+# Load the bank's customer file, so alerts are grouped by customer instead of by account.
+PARTIES ?= data/HI-Medium_accounts.csv
+parties:
+	$(COMPOSE) $(CORE) exec -T case-manager python -m case_manager.parties /dev/stdin < $(PARTIES)
 
 lock:
 	tools/lock.sh
