@@ -110,3 +110,13 @@ def test_unreachable_signing_keys_are_not_reported_as_a_bad_token(client):
     api.app.dependency_overrides[auth.get_verifier] = lambda: auth.TokenVerifier(
         ISSUER, "case-api", SimpleNamespace(get_signing_key_from_jwt=unreachable))
     assert client.get("/api/v1/cases", headers=bearer(token("investigator"))).status_code == 503
+
+
+def test_a_database_outage_asks_the_caller_to_retry(client, monkeypatch):
+    def down(**_):
+        raise api.psycopg2.OperationalError("connection refused at cases-db")
+
+    monkeypatch.setattr(api.store, "queue", down)
+    response = client.get("/api/v1/cases", headers=bearer(token("investigator")))
+    assert response.status_code == 503 and "Retry-After" in response.headers
+    assert "cases-db" not in response.text

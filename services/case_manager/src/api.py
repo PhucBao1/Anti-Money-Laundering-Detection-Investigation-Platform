@@ -10,7 +10,9 @@ import os
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+import psycopg2
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from prometheus_client import make_asgi_app
 from pydantic import BaseModel, ConfigDict
 
@@ -40,6 +42,14 @@ setup_tracing(app, service_name="fraud-case-manager")
 # Exposes the counters defined in trace.py and llm.py.
 metrics_app = make_asgi_app()
 app.mount("/metrics", metrics_app)
+
+
+@app.exception_handler(psycopg2.OperationalError)
+def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResponse:
+    """The database is restarting or unreachable, so the caller should retry."""
+    logger.warning("case store unavailable: %s", exc)
+    return JSONResponse({"detail": "case store unavailable"}, status_code=503,
+                        headers={"Retry-After": "5"})
 
 
 class CloseRequest(BaseModel):
