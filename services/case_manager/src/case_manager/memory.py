@@ -21,14 +21,14 @@ def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
     receiver_bank = receiver.split("_", 1)[0]
 
     sql = """
-    SELECT case_id, sender_node, receiver_node, decision, risk_score,
+    SELECT case_id, sender_node, receiver_node, decision,
            status, outcome, decided_at,
            CASE
              WHEN sender_node = %(sender)s OR receiver_node = %(receiver)s THEN 'same account'
              WHEN sender_node = %(receiver)s OR receiver_node = %(sender)s THEN 'reversed'
              ELSE 'same bank'
            END AS relation
-    FROM cases
+    FROM alerts JOIN cases USING (case_id)
     WHERE (sender_node IN (%(sender)s, %(receiver)s)
            OR receiver_node IN (%(sender)s, %(receiver)s)
            OR split_part(sender_node, '_', 1) IN (%(sender_bank)s, %(receiver_bank)s)
@@ -69,8 +69,8 @@ def related_cases(sender: str, receiver: str, limit: int = 5) -> list[dict]:
 def false_positive_history(receiver: str) -> dict:
     """Return how often analysts closed cases for this receiver, grouped by outcome."""
     sql = """
-    SELECT outcome, count(*) AS n, max(closed_at) AS last_seen
-    FROM cases
+    SELECT outcome, count(DISTINCT case_id) AS n, max(closed_at) AS last_seen
+    FROM alerts JOIN cases USING (case_id)
     WHERE receiver_node = %(receiver)s AND outcome IS NOT NULL
     GROUP BY outcome
     """

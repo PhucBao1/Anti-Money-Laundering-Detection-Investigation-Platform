@@ -21,7 +21,7 @@ RING = {
 GOLDEN: list[tuple[str, dict]] = [
     # A real ring with one supporting rule.
     ("ring_12hop", {
-        "case_id": "case_ring", "decision": "REVIEW",
+        "alert_id": "case_ring", "decision": "REVIEW",
         "transaction": {"id": "tx-ring", "from": "0121523_80D1BD2F0",
                         "to": "0134266_814167590", "at": "2022-09-06T13:24:00+00:00"},
         "model": {"risk_percentile": 0.9977, "calibrated_probability": 0.0902},
@@ -33,7 +33,7 @@ GOLDEN: list[tuple[str, dict]] = [
 
     # A mule account: strong rules, no ring.
     ("gather_scatter", {
-        "case_id": "case_mule", "decision": "REVIEW",
+        "alert_id": "case_mule", "decision": "REVIEW",
         "transaction": {"id": "tx-mule", "from": "66_MULE_OUT", "to": "77_MULE_IN",
                         "at": "2022-09-10T04:00:00+00:00"},
         "model": {"risk_percentile": 0.94, "calibrated_probability": 0.05},
@@ -48,7 +48,7 @@ GOLDEN: list[tuple[str, dict]] = [
 
     # Weak evidence, and analysts have cleared this receiver twice. Must not recommend a SAR.
     ("weak_signal", {
-        "case_id": "case_fp", "decision": "REVIEW",
+        "alert_id": "case_fp", "decision": "REVIEW",
         "transaction": {"id": "tx-fp", "from": "10_SHOP_A", "to": "20_SUPPLIER_B",
                         "at": "2022-09-12T09:00:00+00:00"},
         "model": {"risk_percentile": 0.26, "calibrated_probability": 0.002},
@@ -64,7 +64,7 @@ GOLDEN: list[tuple[str, dict]] = [
 
     # A ring plus a strong rule on a blocked payment. Must recommend a SAR.
     ("clear_sar", {
-        "case_id": "case_sar", "decision": "BLOCK",
+        "alert_id": "case_sar", "decision": "BLOCK",
         "transaction": {"id": "tx-sar", "from": "0024083_81836B520", "to": "0038110_81B868730",
                         "at": "2022-09-03T12:04:00+00:00"},
         "model": {"risk_percentile": 0.9995, "calibrated_probability": 0.31},

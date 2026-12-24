@@ -24,7 +24,7 @@ import ast
 import inspect
 
 from fincrime_core.features.aml import FEATURE_COLUMNS, GRAPH_FEATURE_COLUMNS
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 from case_manager import consumer, graph
 from tests.factories import decision_event
 
@@ -130,7 +130,7 @@ def test_the_ring_check_is_not_on_the_scoring_path():
 
 def test_a_case_can_carry_a_ring_and_does_not_require_one():
     """Most flagged transfers close no ring. The field is evidence, not a schema requirement."""
-    case = Case.from_audit_event(decision_event())
+    case = Alert.from_audit_event(decision_event())
     assert case.ring is None
 
     case.ring = {"hops": 12, "days": 5, "accounts": ["A", "B", "C", "A"]}

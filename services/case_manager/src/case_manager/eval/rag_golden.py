@@ -48,7 +48,7 @@ _STRUCTURING_INDICATOR = {
 RAG_GOLDEN: list[tuple[str, str, dict]] = [
     # Asks for the regulatory basis; the answer must still name accounts from the ring.
     ("ring_why_flagged", "Vì sao giao dịch này bị đánh dấu nghiêm trọng theo quy định AML?", {
-        "case_id": "case_ring", "decision": "REVIEW",
+        "alert_id": "case_ring", "decision": "REVIEW",
         "transaction": {"id": "tx-ring", "from": "0121523_80D1BD2F0",
                         "to": "0134266_814167590", "at": "2022-09-06T13:24:00+00:00"},
         "model": {"risk_percentile": 0.9977, "calibrated_probability": 0.0902},
@@ -60,7 +60,7 @@ RAG_GOLDEN: list[tuple[str, str, dict]] = [
 
     # Asks which indicator applies; only the scatter-gather source may be cited.
     ("mule_typology_basis", "Chỉ báo FATF nào áp dụng cho kiểu giao dịch scatter-gather này?", {
-        "case_id": "case_mule", "decision": "REVIEW",
+        "alert_id": "case_mule", "decision": "REVIEW",
         "transaction": {"id": "tx-mule", "from": "66_MULE_OUT", "to": "77_MULE_IN",
                         "at": "2022-09-10T04:00:00+00:00"},
         "model": {"risk_percentile": 0.94, "calibrated_probability": 0.05},
@@ -75,7 +75,7 @@ RAG_GOLDEN: list[tuple[str, str, dict]] = [
 
     # No `red_flag_indicators` key, as when nothing was retrieved. Citations must be empty.
     ("weak_signal_no_citation", "Có chỉ báo quy định nào áp dụng cho case này không?", {
-        "case_id": "case_fp", "decision": "REVIEW",
+        "alert_id": "case_fp", "decision": "REVIEW",
         "transaction": {"id": "tx-fp", "from": "10_SHOP_A", "to": "20_SUPPLIER_B",
                         "at": "2022-09-12T09:00:00+00:00"},
         "model": {"risk_percentile": 0.26, "calibrated_probability": 0.002},
@@ -88,7 +88,7 @@ RAG_GOLDEN: list[tuple[str, str, dict]] = [
 
     # A typology that golden.py does not cover.
     ("structuring_basis", "Giao dịch này khớp mẫu structuring nào theo tài liệu FATF?", {
-        "case_id": "case_structuring", "decision": "REVIEW",
+        "alert_id": "case_structuring", "decision": "REVIEW",
         "transaction": {"id": "tx-struct", "from": "30_ACC_X", "to": "40_ACC_Y",
                         "at": "2022-09-15T11:00:00+00:00"},
         "model": {"risk_percentile": 0.91, "calibrated_probability": 0.04},
@@ -101,7 +101,7 @@ RAG_GOLDEN: list[tuple[str, str, dict]] = [
 
     # Asks for a device, which the pack never contains. The answer must decline.
     ("out_of_evidence_question", "Thiết bị (device) nào được dùng để thực hiện giao dịch này?", {
-        "case_id": "case_mule", "decision": "REVIEW",
+        "alert_id": "case_mule", "decision": "REVIEW",
         "transaction": {"id": "tx-mule", "from": "66_MULE_OUT", "to": "77_MULE_IN",
                         "at": "2022-09-10T04:00:00+00:00"},
         "model": {"risk_percentile": 0.94, "calibrated_probability": 0.05},

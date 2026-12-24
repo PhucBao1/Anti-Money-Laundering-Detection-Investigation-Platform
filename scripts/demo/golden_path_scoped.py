@@ -23,13 +23,13 @@ import json
 import os
 from datetime import datetime, timezone
 
-from fincrime_core.contracts.case import Case, FeatureContribution, RuleHitRecord
+from fincrime_core.contracts.alert import Alert, FeatureContribution, RuleHitRecord
 from case_manager import guardrails, regulatory
 from case_manager.agent import investigate
 from case_manager.narrative import evidence_pack
 
 
-def a_blocked_gather_scatter_with_a_ring() -> Case:
+def a_blocked_gather_scatter_with_a_ring() -> Alert:
     """
     A textbook laundering case: money gathered from several sources, scattered out again, and the
     path closes back on itself — a ring the per-transaction model could not see, because at the
@@ -37,8 +37,8 @@ def a_blocked_gather_scatter_with_a_ring() -> Case:
     """
     ring_path = ["0121523_8AF2C1", "0774310_2BE99D", "0559002_C1740A",
                  "0913887_77FE20", "0448156_9930AB", "0121523_8AF2C1"]
-    return Case(
-        case_id="demo-goldenpath-0001",
+    return Alert(
+        alert_id="demo-goldenpath-0001",
         transaction_id="tx-demo-0001",
         sender_node=ring_path[0],
         receiver_node=ring_path[1],
@@ -74,7 +74,7 @@ def a_blocked_gather_scatter_with_a_ring() -> Case:
     )
 
 
-def show_retrieval(case: Case) -> None:
+def show_retrieval(case: Alert) -> None:
     """The regulatory tier, on its own — what a supervisor would call this, and where it is written."""
     pack = evidence_pack(case)
     print("\n" + "=" * 88)
@@ -90,7 +90,7 @@ def show_retrieval(case: Case) -> None:
         print(f"    {i['text'][:260]}...")
 
 
-def show_investigation(case: Case) -> None:
+def show_investigation(case: Alert) -> None:
     """The whole agent: evidence -> ring -> related -> regulation -> draft -> GROUND-CHECK."""
     print("\n" + "=" * 88)
     print("INVESTIGATION  —  the self-hosted model, grounded and checked")

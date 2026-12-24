@@ -9,7 +9,7 @@ import json
 import logging
 import re
 
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 from case_manager import guardrails, llm, regulatory
 from case_manager.narrative import evidence_pack
 
@@ -82,19 +82,19 @@ what makes the citation mean something to the analyst reading it.)
 evidence pack, and even then contains ONLY sources from that section."""
 
 
-def ask(case: Case, question: str) -> dict:
+def ask(alert: Alert, question: str) -> dict:
     """Return a grounded answer, or a refusal after `MAX_ATTEMPTS` rejected drafts.
 
     Each retry tells the model exactly what was wrong with its previous answer.
     """
-    pack = evidence_pack(case)
+    pack = evidence_pack(alert)
 
     try:
         indicators = regulatory.relevant_indicators(pack, limit=3)
     except Exception:
         indicators = []
         logger.warning("regulatory lookup unavailable for %s; answering without it",
-                       case.case_id, exc_info=True)
+                       alert.alert_id, exc_info=True)
     if indicators:
         pack["red_flag_indicators"] = [
             {"source": i["source"], "pages": i["pages"], "indicator": i["text"][:240]}
@@ -114,7 +114,7 @@ def ask(case: Case, question: str) -> dict:
         try:
             answer = llm.complete_with(SYSTEM, user_content)
         except Exception:
-            logger.warning("qa call failed for %s", case.case_id, exc_info=True)
+            logger.warning("qa call failed for %s", alert.alert_id, exc_info=True)
             failures.append("the model server did not respond")
             continue
 

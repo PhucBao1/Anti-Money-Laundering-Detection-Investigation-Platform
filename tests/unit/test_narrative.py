@@ -16,7 +16,7 @@ in test_guardrails.py.
 """
 
 
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 from case_manager.narrative import assert_grounded, evidence_pack
 from tests.factories import decision_event
 
@@ -25,12 +25,12 @@ RECEIVER = "0134266_814167590"
 STRANGER = "0999999_8DEADBEEF"          # never in any evidence
 
 
-def _case(**overrides) -> Case:
+def _case(**overrides) -> Alert:
     event = decision_event(
         transaction_id="t-1", sender_node=SENDER, receiver_node=RECEIVER, risk_score=0.9977,
         scores={"model_score": 0.0902},
         top_features=[{"feature": "src_amt_cum", "contribution": 3.69}])
-    case = Case.from_audit_event(event)
+    case = Alert.from_audit_event(event)
     for key, value in overrides.items():
         setattr(case, key, value)
     return case

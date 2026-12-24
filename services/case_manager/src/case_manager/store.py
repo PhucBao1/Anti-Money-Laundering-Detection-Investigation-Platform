@@ -1,21 +1,24 @@
-"""Case storage in Postgres.
+"""Alerts and cases in Postgres.
 
 Postgres rather than Iceberg, because cases need fast point reads and safe single-row updates.
-Inserts are idempotent: Kafka may deliver the same audit event twice.
+Adding an alert is idempotent: Kafka may deliver the same audit event twice.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import secrets
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg2
 import psycopg2.extras
 
-from fincrime_core.contracts.case import Case, CaseOutcome, CaseStatus
+from case_manager import deadlines
+from fincrime_core.contracts.alert import Alert
+from fincrime_core.contracts.case import Case, CaseOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -54,82 +57,133 @@ def init_schema(dsn: str = None) -> None:
     logger.info("cases schema ready")
 
 
-def upsert(case: Case, dsn: str = None) -> bool:
-    """Insert the case if it is new. Return True if a row was created.
+def add_alert(alert: Alert, origin: str = "alert", dsn: str = None) -> str | None:
+    """Store the alert and put it in its customer's open case, opening one if there is none.
 
-    Uses ON CONFLICT DO NOTHING so a redelivered event cannot overwrite an analyst's verdict.
+    Return the case id, or None when the alert is already stored: a redelivered event changes
+    nothing. Runs in one transaction.
     """
     with connect(dsn) as conn, conn.cursor() as cur:
+        return add_alert_in(cur, alert, origin)
+
+
+def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
+    # Late imports: both modules need `connect` from this one.
+    from case_manager import audit, parties
+
+    cur.execute("SELECT 1 FROM alerts WHERE transaction_id = %s", (alert.transaction_id,))
+    if cur.fetchone():
+        return None
+
+    party_id = parties.resolve(cur, alert.subject_node)
+    # One alert at a time per customer, or two could each open a case.
+    cur.execute("SELECT 1 FROM parties WHERE party_id = %s FOR UPDATE", (party_id,))
+    due_at, due_reason = deadlines.from_evidence(alert.event_time or alert.decided_at,
+                                                 alert.decided_at)
+    cur.execute("SELECT * FROM cases WHERE party_id = %s ORDER BY opened_at DESC LIMIT 1"
+                " FOR UPDATE", (party_id,))
+    row = _one(cur)
+    latest = Case(**row) if row else None
+
+    if latest and not latest.finished:
+        case_id = latest.case_id
+        evidence_due, evidence_reason = min(
+            (row["evidence_due_at"], row["evidence_due_reason"]), (due_at, due_reason))
+        case_due, case_reason = deadlines.of_case(
+            evidence_due, evidence_reason, latest.suspected_at, latest.crime_signs_at)
         cur.execute(
             """
-            INSERT INTO cases (
-                case_id, transaction_id, sender_node, receiver_node, decision,
-                risk_score, model_risk, model_score, rule_score,
-                event_time, amount_paid, pay_currency, amount_received, recv_currency,
-                payment_format, missing_features,
-                rule_hits, top_features, feature_snapshot, ring, llm_triage,
-                decided_at, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (case_id) DO NOTHING
-            """,
-            (case.case_id, case.transaction_id, case.sender_node, case.receiver_node,
-             case.decision, case.risk_score, case.model_risk, case.model_score, case.rule_score,
-             case.event_time, case.amount_paid, case.pay_currency, case.amount_received,
-             case.recv_currency, case.payment_format, json.dumps(case.missing_features),
-             json.dumps([h.model_dump() for h in case.rule_hits]),
-             json.dumps([f.model_dump() for f in case.top_features]),
-             json.dumps(case.feature_snapshot),
-             json.dumps(case.ring) if case.ring is not None else None,
-             json.dumps(case.llm_triage) if case.llm_triage is not None else None,
-             case.decided_at, case.status.value))
-        return cur.rowcount == 1
+            UPDATE cases SET risk_score = GREATEST(risk_score, %s), evidence_due_at = %s,
+                   evidence_due_reason = %s, due_at = %s, due_reason = %s,
+                   version = version + 1, updated_at = NOW()
+             WHERE case_id = %s
+            """, (alert.risk_score, evidence_due, evidence_reason, case_due, case_reason, case_id))
+        action = "alert_added"
+    else:
+        case_id = f"case_{secrets.token_hex(8)}"
+        cur.execute(
+            """
+            INSERT INTO cases (case_id, party_id, origin, score_display, risk_score,
+                               evidence_due_at, evidence_due_reason, due_at, due_reason,
+                               previous_case_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (case_id, party_id, origin, score_display_for(case_id), alert.risk_score,
+                  due_at, due_reason, due_at, due_reason, latest.case_id if latest else None))
+        action = "case_opened"
+
+    cur.execute(
+        """
+        INSERT INTO alerts (
+            alert_id, case_id, due_at, transaction_id, sender_node, receiver_node, decision,
+            risk_score, model_risk, model_score, rule_score,
+            event_time, amount_paid, pay_currency, amount_received, recv_currency,
+            payment_format, missing_features,
+            rule_hits, top_features, feature_snapshot, ring, llm_triage, decided_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s)
+        """,
+        (alert.alert_id, case_id, due_at, alert.transaction_id, alert.sender_node,
+         alert.receiver_node, alert.decision, alert.risk_score, alert.model_risk,
+         alert.model_score, alert.rule_score, alert.event_time, alert.amount_paid,
+         alert.pay_currency, alert.amount_received, alert.recv_currency, alert.payment_format,
+         json.dumps(alert.missing_features),
+         json.dumps([h.model_dump() for h in alert.rule_hits]),
+         json.dumps([f.model_dump() for f in alert.top_features]),
+         json.dumps(alert.feature_snapshot),
+         json.dumps(alert.ring) if alert.ring is not None else None,
+         json.dumps(alert.llm_triage) if alert.llm_triage is not None else None,
+         alert.decided_at))
+    audit.record(cur, audit.SYSTEM, action, case_id=case_id, party_id=party_id,
+                 alert_id=alert.alert_id)
+    return case_id
+
+
+def score_display_for(case_id: str) -> str:
+    """Pick the case's arm of the score-timing comparison. The share defaults to none."""
+    share = float(os.getenv("IMMEDIATE_SCORE_SHARE", "0"))
+    draw = int(hashlib.sha256(case_id.encode()).hexdigest()[:8], 16) / 2**32
+    return "immediate" if draw < share else "after_assessment"
+
+
+def _one(cur) -> dict | None:
+    """Fetch one row as a dict from a plain cursor."""
+    row = cur.fetchone()
+    return dict(zip((column.name for column in cur.description), row)) if row else None
+
+
+def ping(dsn: str = None) -> None:
+    with connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM cases LIMIT 1")
 
 
 def get(case_id: str, dsn: str = None) -> Case | None:
+    row = get_row(case_id, dsn)
+    return Case(**row) if row else None
+
+
+def get_row(case_id: str, dsn: str = None) -> dict | None:
+    """The whole row, including the origin and risk score that `Case` leaves out."""
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("SELECT * FROM cases WHERE case_id = %s", (case_id,))
-        row = cur.fetchone()
-    return Case(**row) if row else None
+        return cur.fetchone()
 
 
-def queue(limit: int = 50, status: CaseStatus = CaseStatus.OPEN, dsn: str = None) -> list[Case]:
-    """Return cases with the given status, highest risk first."""
+def alerts_of(case_id: str, dsn: str = None) -> list[Alert]:
+    """Highest risk first."""
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute(
-            "SELECT * FROM cases WHERE status = %s ORDER BY risk_score DESC LIMIT %s",
-            (status.value, limit))
-        return [Case(**row) for row in cur.fetchall()]
+        cur.execute("SELECT * FROM alerts WHERE case_id = %s ORDER BY risk_score DESC, alert_id",
+                    (case_id,))
+        return [Alert(**row) for row in cur.fetchall()]
 
 
-def close(case_id: str, outcome: CaseOutcome, analyst: str,
-          notes: str = None, dsn: str = None) -> Case | None:
-    """Record a verdict and return the case, or None if it is missing or already closed.
-
-    A verdict is final because it is both a compliance record and a training label.
-    """
-    with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute(
-            """
-            UPDATE cases
-               SET status = 'closed', outcome = %s, assignee = %s, outcome_notes = %s,
-                   closed_at = %s, updated_at = %s
-             WHERE case_id = %s AND status <> 'closed'
-            RETURNING *
-            """,
-            (outcome.value, analyst, notes,
-             datetime.now(timezone.utc), datetime.now(timezone.utc), case_id))
-        row = cur.fetchone()
-    return Case(**row) if row else None
-
-
-def labelled(dsn: str = None) -> list[Case]:
-    """Return cases closed as CONFIRMED or FALSE_POSITIVE, the outcomes usable as labels.
+def labelled(dsn: str = None) -> list[tuple[Alert, CaseOutcome]]:
+    """Return the alerts of cases closed as CONFIRMED or FALSE_POSITIVE, usable as labels.
 
     INCONCLUSIVE and ESCALATED are excluded because neither is a verdict.
     """
     with connect(dsn) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            "SELECT * FROM cases WHERE outcome IN (%s, %s) ORDER BY closed_at",
+            "SELECT alerts.*, outcome FROM alerts JOIN cases USING (case_id)"
+            " WHERE outcome IN (%s, %s) ORDER BY closed_at",
             (CaseOutcome.CONFIRMED.value, CaseOutcome.FALSE_POSITIVE.value))
-        return [Case(**row) for row in cur.fetchall()]
+        return [(Alert(**row), CaseOutcome(row["outcome"])) for row in cur.fetchall()]

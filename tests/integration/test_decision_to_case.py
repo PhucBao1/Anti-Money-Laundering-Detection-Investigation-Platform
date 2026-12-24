@@ -7,7 +7,7 @@ import json
 import pytest
 
 from fincrime_core.features.aml import GRAPH_FEATURE_COLUMNS
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 from model_serving.services import ensemble_service, feature_service
 from model_serving.services import inference_service
 from model_serving.services.redis_feature_service import FeatureStoreUnavailable
@@ -16,10 +16,10 @@ from tests.conftest import SAMPLE_TX, SCATTER_VELOCITY, requires_model
 pytestmark = requires_model
 
 
-def _case_from(serving_app, payload=None) -> tuple[dict, Case]:
+def _case_from(serving_app, payload=None) -> tuple[dict, Alert]:
     body = serving_app.decide(payload).json()
     event = json.loads(json.dumps(serving_app.events[-1]))     # as it crosses Kafka
-    return body, Case.from_audit_event(event)
+    return body, Alert.from_audit_event(event)
 
 
 def test_the_case_carries_the_scores_the_api_returned(serving_app):
@@ -50,7 +50,7 @@ def test_an_event_without_scores_is_refused(serving_app):
     event = dict(serving_app.events[-1])
     del event["scores"]
     with pytest.raises(ValueError, match="scores"):
-        Case.from_audit_event(event)
+        Alert.from_audit_event(event)
 
 
 def test_an_unreadable_store_is_recorded_on_the_case(serving_app, monkeypatch):

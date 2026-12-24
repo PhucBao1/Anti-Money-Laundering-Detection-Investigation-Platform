@@ -23,16 +23,16 @@ DDL = """
 -- pgvector, for the fuzzy question only. The exact ones stay on the b-tree indexes.
 CREATE EXTENSION IF NOT EXISTS vector;
 
-CREATE TABLE IF NOT EXISTS case_vectors (
-    case_id    TEXT PRIMARY KEY REFERENCES cases(case_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS alert_vectors (
+    alert_id   TEXT PRIMARY KEY REFERENCES alerts(alert_id) ON DELETE CASCADE,
     embedding  vector(%(dim)s) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- IVFFlat for cosine distance. Approximate by design — this is the fuzzy tier, and an approximate
 -- nearest neighbour is exactly the right amount of precision for "feels similar".
-CREATE INDEX IF NOT EXISTS case_vectors_ann
-    ON case_vectors USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX IF NOT EXISTS alert_vectors_ann
+    ON alert_vectors USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
 """
 
 
@@ -85,19 +85,19 @@ def _embed(text: str) -> list[float]:
     return response.data[0].embedding
 
 
-def index(case_id: str, pack: dict, dsn: str | None = None) -> bool:
-    """Embed and store the case's evidence. Return False on failure instead of raising."""
+def index(alert_id: str, pack: dict, dsn: str | None = None) -> bool:
+    """Embed and store the alert's evidence. Return False on failure instead of raising."""
     try:
         vector = _embed(render(pack))
         with connect(dsn) as conn, conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO case_vectors (case_id, embedding) VALUES (%s, %s) "
-                "ON CONFLICT (case_id) DO UPDATE SET embedding = EXCLUDED.embedding",
-                (case_id, vector))
+                "INSERT INTO alert_vectors (alert_id, embedding) VALUES (%s, %s) "
+                "ON CONFLICT (alert_id) DO UPDATE SET embedding = EXCLUDED.embedding",
+                (alert_id, vector))
             conn.commit()
         return True
     except Exception:
-        logger.warning("could not index %s for similarity", case_id, exc_info=True)
+        logger.warning("could not index %s for similarity", alert_id, exc_info=True)
         return False
 
 
@@ -110,18 +110,19 @@ def similar_cases(pack: dict, limit: int = 5, dsn: str | None = None) -> list[di
         return []
 
     sql = """
-    SELECT v.case_id,
-           c.decision, c.status, c.outcome,
+    SELECT c.case_id,
+           a.decision, c.status, c.outcome,
            1 - (v.embedding <=> %(vec)s::vector) AS similarity
-    FROM case_vectors v
-    JOIN cases c ON c.case_id = v.case_id
-    WHERE c.case_id <> %(self)s
+    FROM alert_vectors v
+    JOIN alerts a USING (alert_id)
+    JOIN cases c USING (case_id)
+    WHERE a.alert_id <> %(self)s
     ORDER BY v.embedding <=> %(vec)s::vector      -- cosine distance; smaller is nearer
     LIMIT %(limit)s
     """
     try:
         with connect(dsn) as conn, conn.cursor() as cur:
-            cur.execute(sql, {"vec": vector, "self": pack.get("case_id", ""), "limit": limit})
+            cur.execute(sql, {"vec": vector, "self": pack.get("alert_id", ""), "limit": limit})
             rows = cur.fetchall()
     except Exception:
         logger.warning("similarity query failed", exc_info=True)

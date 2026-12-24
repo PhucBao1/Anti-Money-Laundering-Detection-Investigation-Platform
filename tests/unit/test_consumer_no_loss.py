@@ -43,7 +43,7 @@ class Log:
 def stored(monkeypatch):
     cases = []
     monkeypatch.setattr(consumer, "enrich_with_ring", lambda event: None)
-    monkeypatch.setattr(consumer.store, "upsert", lambda case: cases.append(case) or True)
+    monkeypatch.setattr(consumer.store, "add_alert", lambda alert: cases.append(alert) or "case_1")
     return cases
 
 
@@ -64,13 +64,13 @@ def _run(log, producer=None):
 def test_a_database_outage_delays_an_event_but_does_not_skip_it(monkeypatch, stored):
     outage = iter([True] * 12)        # longer than MAX_ATTEMPTS
 
-    def upsert(case):
+    def add_alert(case):
         if case.transaction_id == "first" and next(outage, False):
             raise psycopg2.OperationalError("connection refused")
         stored.append(case)
-        return True
+        return "case_1"
 
-    monkeypatch.setattr(consumer.store, "upsert", upsert)
+    monkeypatch.setattr(consumer.store, "add_alert", add_alert)
     log = Log([_event("first"), _event("second")])
     _, producer = _run(log)
 
@@ -96,14 +96,14 @@ def test_an_unusable_event_is_dead_lettered_at_once(stored, payload):
 def test_an_event_that_keeps_failing_is_dead_lettered(monkeypatch, stored):
     attempts = []
 
-    def upsert(case):
+    def add_alert(case):
         if case.transaction_id == "poison":
             attempts.append(1)
             raise RuntimeError("a bug")
         stored.append(case)
-        return True
+        return "case_1"
 
-    monkeypatch.setattr(consumer.store, "upsert", upsert)
+    monkeypatch.setattr(consumer.store, "add_alert", add_alert)
     processor, _ = _run(Log([_event("poison"), _event("good")]))
 
     assert len(attempts) == consumer.MAX_ATTEMPTS
