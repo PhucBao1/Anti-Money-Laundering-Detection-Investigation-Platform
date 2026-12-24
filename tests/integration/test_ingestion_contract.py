@@ -11,6 +11,7 @@ The Kafka producer is faked; the Avro schema is the real one.
 """
 import io
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -53,11 +54,14 @@ def _schema_on_disk(monkeypatch):
 def produced():
     """Yield (client, captured_produce_kwargs, fake_producer)."""
     captured = {}
+
+    def produce(**kw):
+        captured.update(kw)
+        kw["on_delivery"](None, MagicMock())        # the broker acknowledges
+
     fake = MagicMock()
-    fake.produce.side_effect = lambda **kw: captured.update(kw)
-    # publish_transaction runs in a BackgroundTask and deliberately re-raises after
-    # writing to the DLQ (fail loudly; the payload is already safe). TestClient
-    # would otherwise re-raise that into the test instead of the ASGI server.
+    fake.produce.side_effect = produce
+    fake.poll.side_effect = lambda _timeout: time.sleep(0.01)
     with TestClient(app, raise_server_exceptions=False) as client:
         # Swap the real producer (built, but never connected) for a fake.
         kafka_service.producer = fake
@@ -169,11 +173,36 @@ def test_produce_failure_writes_to_dlq(produced, monkeypatch):
     dlq_calls = []
     monkeypatch.setattr(kafka_service, "write_to_dlq", lambda **kw: dlq_calls.append(kw))
 
-    post(client, VALID_TRANSACTION)
+    response = post(client, VALID_TRANSACTION)
 
+    assert response.status_code == 503
     assert len(dlq_calls) == 1
     payload = dlq_calls[0]["transaction"]
     assert payload["from_account"] == "800104D70"
     # Must be JSON-serialisable: the DLQ is a JSON file, and a stray datetime here
     # is what silently turns DLQ replay into "recovered 0 messages".
     json.dumps(payload)
+
+
+def test_a_transaction_the_broker_rejects_is_not_reported_as_accepted(produced, monkeypatch):
+    """B11: the API answered 202 first and published afterwards."""
+    client, _, fake = produced
+    fake.produce.side_effect = lambda **kw: kw["on_delivery"]("Broker: Not enough replicas", None)
+    dlq_calls = []
+    monkeypatch.setattr(kafka_service, "write_to_dlq", lambda **kw: dlq_calls.append(kw))
+
+    response = post(client, VALID_TRANSACTION)
+
+    assert response.status_code == 503
+    assert response.json()["status"] == "not_accepted"
+    assert "retry-after" in response.headers
+    assert len(dlq_calls) == 1
+
+
+def test_silence_from_the_broker_is_a_failure(produced, monkeypatch):
+    client, _, fake = produced
+    fake.produce.side_effect = lambda **kw: None
+    monkeypatch.setattr(kafka_service, "ACK_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(kafka_service, "write_to_dlq", lambda **kw: None)
+
+    assert post(client, VALID_TRANSACTION).status_code == 503
