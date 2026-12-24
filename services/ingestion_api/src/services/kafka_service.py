@@ -8,9 +8,8 @@ from datetime import datetime, timezone
 
 from confluent_kafka import SerializingProducer
 from confluent_kafka.serialization import StringSerializer
-from confluent_kafka.schema_registry import SchemaRegistryClient
+from confluent_kafka.schema_registry import Schema, SchemaRegistryClient
 from confluent_kafka.schema_registry.avro import AvroSerializer
-from starlette.concurrency import run_in_threadpool
 
 from services.ingestion_api.src.core.config import settings
 from services.ingestion_api.src.core.metrics import (
@@ -24,8 +23,9 @@ logger = logging.getLogger(__name__)
 
 producer = None
 
-# Above the producer's own message.timeout.ms, so its delivery report normally arrives first.
-ACK_TIMEOUT_S = 20.0
+# For the whole publish. Above the producer's own message.timeout.ms, so its delivery report
+# normally arrives first.
+PUBLISH_TIMEOUT_S = 20.0
 
 _stop = threading.Event()
 
@@ -34,10 +34,10 @@ class PublishError(RuntimeError):
     """Kafka does not have the transaction. The caller must not report it as accepted."""
 
 
-def _serve_callbacks() -> None:
+def _serve_callbacks(source) -> None:
     """Delivery reports only fire from poll(), and requests now wait for them."""
     while not _stop.is_set():
-        producer.poll(0.1)
+        source.poll(0.1)
 
 
 def is_ready() -> bool:
@@ -57,10 +57,14 @@ async def lifespan(app):
 
         schema_registry_client = SchemaRegistryClient(
             {
-                "url": settings.SCHEMA_REGISTRY_URL
+                "url": settings.SCHEMA_REGISTRY_URL,
+                "timeout": 5,
             }
         )
-
+        # The serializer would do this on the first request, and hang if Kafka is down by then.
+        # The client caches the result.
+        schema_registry_client.register_schema(
+            f"{settings.KAFKA_TOPIC}-value", Schema(schema_str, "AVRO"))
 
         avro_serializer = AvroSerializer(
             schema_registry_client,
@@ -92,7 +96,7 @@ async def lifespan(app):
 
         producer = SerializingProducer(producer_config)
         _stop.clear()
-        threading.Thread(target=_serve_callbacks, name="kafka-poll", daemon=True).start()
+        threading.Thread(target=_serve_callbacks, args=(producer,), name="kafka-poll", daemon=True).start()
 
         KAFKA_STATUS_GAUGE.set(1)
         logger.info("🚀 Kafka Producer started!")
@@ -165,9 +169,10 @@ async def publish_transaction(transaction: dict) -> None:
         except RuntimeError:          # the loop closed first; nobody is waiting any more
             pass
 
-    try:
-        # Off the event loop: the first call fetches the schema over HTTP.
-        await run_in_threadpool(
+    async def produce_and_wait():
+        # In a thread, because the serializer may call the schema registry. Not Starlette's
+        # run_in_threadpool: that one finishes the call before a timeout can take effect.
+        await asyncio.to_thread(
             producer.produce,
             topic=settings.KAFKA_TOPIC,
             key=_sender_node(record),
@@ -175,9 +180,12 @@ async def publish_transaction(transaction: dict) -> None:
             headers={"trace_id": record["transaction_id"]},
             on_delivery=on_delivery,
         )
-        error = await asyncio.wait_for(delivered, ACK_TIMEOUT_S)
+        return await delivered
+
+    try:
+        error = await asyncio.wait_for(produce_and_wait(), PUBLISH_TIMEOUT_S)
     except asyncio.TimeoutError:
-        error = f"no delivery report within {ACK_TIMEOUT_S:.0f}s"
+        error = f"no delivery report within {PUBLISH_TIMEOUT_S:.0f}s"
     except Exception as exc:          # full local queue, or a serialization error
         error = exc
 

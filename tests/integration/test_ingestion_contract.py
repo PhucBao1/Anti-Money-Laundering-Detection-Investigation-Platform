@@ -48,6 +48,8 @@ def _schema_on_disk(monkeypatch):
     """The lifespan now fails fast on a missing schema, so point it at the real one."""
     monkeypatch.setenv("AVRO_SCHEMA_PATH",
                        str(REPO_ROOT / "libs" / "schemas" / "avro" / "transaction_v2.avsc"))
+    monkeypatch.setattr(kafka_service.SchemaRegistryClient, "register_schema",
+                        lambda *_args, **_kwargs: 1)
 
 
 @pytest.fixture
@@ -202,7 +204,18 @@ def test_a_transaction_the_broker_rejects_is_not_reported_as_accepted(produced, 
 def test_silence_from_the_broker_is_a_failure(produced, monkeypatch):
     client, _, fake = produced
     fake.produce.side_effect = lambda **kw: None
-    monkeypatch.setattr(kafka_service, "ACK_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(kafka_service, "PUBLISH_TIMEOUT_S", 0.05)
     monkeypatch.setattr(kafka_service, "write_to_dlq", lambda **kw: None)
 
     assert post(client, VALID_TRANSACTION).status_code == 503
+
+
+def test_a_hanging_schema_registry_does_not_hang_the_caller(produced, monkeypatch):
+    client, _, fake = produced
+    monkeypatch.setattr(kafka_service, "PUBLISH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(kafka_service, "write_to_dlq", lambda **kw: None)
+    fake.produce.side_effect = lambda **_: time.sleep(1)
+
+    started = time.monotonic()
+    assert post(client, VALID_TRANSACTION).status_code == 503
+    assert time.monotonic() - started < 0.8
