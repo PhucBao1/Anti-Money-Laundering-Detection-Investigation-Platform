@@ -103,3 +103,16 @@ def test_recording_a_trace_never_breaks_the_investigation(monkeypatch):
     # entering and exiting must not raise
     with trace.Trace("case_3", model="m") as t:
         t.record(attempts=1, grounded=True, rejections=[])
+
+
+def test_a_discarded_draft_is_counted_for_the_alert(monkeypatch):
+    from services.case_manager.src import llm, trace
+
+    def unreachable():
+        raise ConnectionError
+
+    monkeypatch.setattr(trace, "connect", unreachable)
+    before = llm.LLM_UNGROUNDED._value.get()
+    with trace.Trace("case_4", model="m") as t:
+        t.record(attempts=3, grounded=False, rejections=["invented amount"])
+    assert llm.LLM_UNGROUNDED._value.get() == before + 1

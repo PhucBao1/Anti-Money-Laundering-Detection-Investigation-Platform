@@ -150,7 +150,7 @@ def account_rings(node: str,
     """
     from services.case_manager.src import graph
 
-    return graph.ring_summary(node)
+    return graph.ring_summary(node, max_hops=max_hops, window_days=window_days)
 
 
 @router.get("/accounts/{source}/path-to/{target}")

@@ -12,6 +12,7 @@ import time
 
 from prometheus_client import Counter, Histogram
 
+from services.case_manager.src.llm import LLM_UNGROUNDED
 from services.case_manager.src.store import connect
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,8 @@ class Trace:
 
         outcome = "error" if exc_type else ("grounded" if self.grounded else "ungrounded")
         INVESTIGATIONS.labels(outcome=outcome).inc()
+        if outcome == "ungrounded":
+            LLM_UNGROUNDED.inc()
 
         row = {"case_id": self.case_id, "model": self.model, "prompt_version": PROMPT_VERSION,
                "attempts": self.attempts, "grounded": self.grounded,

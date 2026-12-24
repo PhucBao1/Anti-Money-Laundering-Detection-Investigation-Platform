@@ -57,9 +57,11 @@ env:
 bootstrap:
 	python tools/bootstrap_artifacts.py $(if $(SOURCE),--source $(SOURCE),--check)
 
-# A stand-in model for a machine without the real one. Its scores mean nothing.
+# A stand-in model for a machine without the real one. Its scores mean nothing. The empty chunks
+# file only lets the case-manager image build.
 dev-model:
 	PYTHONPATH=. python tools/make_dev_model.py
+	@mkdir -p data/regulatory && touch data/regulatory/chunks.jsonl
 
 lock:
 	tools/lock.sh
