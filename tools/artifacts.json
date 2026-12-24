@@ -1,0 +1,9 @@
+{
+  "artifacts/aml_lgbm.pkl": {"group": "model", "sha256": "dd4d4530c174637e0a9261b160b6e8ca9496ca7ed71ddfbe828b5a179b831ad8"},
+  "data/regulatory/chunks.jsonl": {"group": "regulatory", "sha256": "9e14723eccfa7529bd285d525de4a230de207702d3e64d1cfaacdf5fb3a54f64"},
+  "data/regulatory/fatf-recommendations-2012.pdf": {"group": "regulatory", "sha256": "3c2553430fdff2c181c1e4c590373c1ad36c5adba36eda50c82a2bbb219f5919"},
+  "data/regulatory/fin-2010-a001.pdf": {"group": "regulatory", "sha256": "fd2008f943dbcfb3198ee7a1a696680b91824878aa9aae7deac8a190c2b9bf4b"},
+  "data/regulatory/SAR-FAQs-October-2025.pdf": {"group": "regulatory", "sha256": "5ed61b76f65ca1640f2d40e1afe3db40c77622620e81aefd08bc5273e0de4cac"},
+  "data/regulatory/sarnarrcompletguidfinal_112003.pdf": {"group": "regulatory", "sha256": "937153099158eb92aa5dcd5c6d95967a17b4313bda19180baa908661f43c48c6"},
+  "data/regulatory/Virtual-Assets-Red-Flag-Indicators.pdf": {"group": "regulatory", "sha256": "d758cb6128239f3628a0aff5e1cc1bbdecd38973338f6c7784a8100dc59841b3"}
+}
