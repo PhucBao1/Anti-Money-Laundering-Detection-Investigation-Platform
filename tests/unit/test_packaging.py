@@ -105,7 +105,7 @@ SERVICE_DIRS = ["services/ingestion_api", "services/model_serving",
 LIBS_PYPROJECT = REPO / "libs" / "pyproject.toml"
 
 
-def third_party_imports(root: Path) -> set[str]:
+def third_party_imports(root: Path, skip: Path | None = None) -> set[str]:
     """Top-level modules a package imports that are neither stdlib nor first-party."""
     import ast
     import sys
@@ -114,7 +114,7 @@ def third_party_imports(root: Path) -> set[str]:
     found: set[str] = set()
 
     for path in root.rglob("*.py"):
-        if "__pycache__" in path.parts:
+        if "__pycache__" in path.parts or (skip and skip in path.parents):
             continue
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
@@ -139,9 +139,11 @@ def test_every_imported_package_is_declared(service):
     """
     root = REPO / service
     declared = read_requirements(root / "requirements.txt")
+    # Evaluation suites run in CI and on a workstation, never inside the image.
+    dev_only = root / "src" / "eval"
 
     missing = set()
-    for module in third_party_imports(root):
+    for module in third_party_imports(root, skip=dev_only):
         if module in TRANSITIVE:
             continue
         distribution = DISTRIBUTION.get(module, module.replace("_", "-"))
@@ -206,3 +208,10 @@ def test_the_retired_nigerian_stack_is_gone_from_the_root_requirements():
     root = read_requirements(REPO / "requirements.txt")
     assert "xgboost" not in root
     assert "streamlit" not in root
+
+
+def test_the_eval_suite_dependencies_are_in_the_dev_extra():
+    declared = read_extra("dev") | read_extra("case_manager")
+    modules = third_party_imports(REPO / "services" / "case_manager" / "src" / "eval")
+    missing = {DISTRIBUTION.get(m, m.replace("_", "-")) for m in modules} - declared
+    assert not missing

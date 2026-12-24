@@ -85,15 +85,14 @@ def test_no_service_addresses_redis_by_the_contested_name(compose_file):
             f"my_shared_network can claim. Use the platform-specific alias (fraud-redis).")
 
 
-def test_the_env_file_agrees():
-    """
-    .env is what the HOST-side tools read — the E2E seeder, the demo injector. If it still
-    says `redis`, they write the mule's state into someone else's database and the platform
-    reads an empty one, which is a failure mode that looks exactly like "the model is bad".
-    """
-    text = (Path(__file__).resolve().parents[2] / ".env").read_text()
-    match = re.search(r"^REDIS_HOST=(.+)$", text, re.M)
-    assert match, "REDIS_HOST is not set in .env"
+@pytest.mark.parametrize("name", [".env.example", ".env"])
+def test_the_env_file_agrees(name):
+    """Host-side tools read this file, so it must name the same Redis the services use."""
+    path = Path(__file__).resolve().parents[2] / name
+    if name == ".env" and not path.exists():
+        pytest.skip("no local .env")
+    match = re.search(r"^REDIS_HOST=(.+)$", path.read_text(), re.M)
+    assert match, f"REDIS_HOST is not set in {name}"
     assert match.group(1).strip() not in CONTESTED
 
 

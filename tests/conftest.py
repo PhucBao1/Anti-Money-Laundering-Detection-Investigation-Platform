@@ -5,11 +5,18 @@ Everything external is faked (Feast, Redis, Kafka) but the model is the real
 trained bundle on disk: a scoring test that mocks the model tests arithmetic, not
 scoring. `tests/unit/test_aml_scoring.py` learned that the hard way.
 """
+import os
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+
+# Spark refuses to run when its workers use another minor Python version than the driver,
+# and by default they use whatever `python3` is on PATH.
+os.environ["PYSPARK_PYTHON"] = sys.executable
+os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
 REPO = Path(__file__).resolve().parents[1]
 MODEL_PATH = REPO / "artifacts" / "aml_lgbm.pkl"

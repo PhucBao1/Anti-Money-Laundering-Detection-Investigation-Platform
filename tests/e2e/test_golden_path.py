@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 import pytest
 
 SCORING_URL = "http://localhost:8002"
-API_KEY = os.environ["API_KEY"]
+API_KEY = os.environ.get("API_KEY", "")
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 
 MULE_SENDER = ("66", "MULE_OUT")
