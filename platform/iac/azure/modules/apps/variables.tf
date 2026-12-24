@@ -75,3 +75,8 @@ variable "lake_storage_account_key" {
   type      = string
   sensitive = true
 }
+
+variable "oidc_issuer" {
+  type        = string
+  description = "Issuer URL of the Keycloak realm whose access tokens the case API accepts."
+}

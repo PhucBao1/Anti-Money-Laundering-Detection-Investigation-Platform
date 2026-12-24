@@ -80,3 +80,8 @@ variable "eventhubs_capacity" {
   default     = 1
   description = "Event Hubs throughput units (Standard). 1 TU = 1MB/s ingress, enough to show a real ingestion throughput number."
 }
+
+variable "oidc_issuer" {
+  type        = string
+  description = "Issuer URL of the Keycloak realm, e.g. https://id.example.com/realms/fincrime. Keycloak is not deployed by this stack."
+}

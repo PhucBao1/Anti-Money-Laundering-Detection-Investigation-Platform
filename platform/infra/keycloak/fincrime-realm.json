@@ -1,0 +1,223 @@
+{
+  "realm": "fincrime",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12)",
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "investigator",
+        "description": "Works alerts and cases and submits a conclusion"
+      },
+      {
+        "name": "controller",
+        "description": "Approves or returns a conclusion someone else prepared"
+      },
+      {
+        "name": "legal_representative",
+        "description": "Signs a report before it is filed"
+      },
+      {
+        "name": "fraud_analyst",
+        "description": "Works payment-fraud cases; sees no AML case"
+      },
+      {
+        "name": "kyc_analyst",
+        "description": "Works name-screening matches; sees no AML case"
+      },
+      {
+        "name": "detection_manager",
+        "description": "Owns rules and thresholds, assigns AML work"
+      },
+      {
+        "name": "auditor",
+        "description": "Reads every case and the audit log, changes nothing"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "investigation-console",
+      "name": "Investigation console",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3100/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3100"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3100/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "case-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "case-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "local-cli",
+      "name": "Local scripts and end-to-end tests",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "case-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "case-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "lan.investigator",
+      "firstName": "Lan",
+      "lastName": "Demo",
+      "email": "lan.investigator@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "investigator"
+      ]
+    },
+    {
+      "username": "minh.investigator",
+      "firstName": "Minh",
+      "lastName": "Demo",
+      "email": "minh.investigator@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "investigator"
+      ]
+    },
+    {
+      "username": "hoa.controller",
+      "firstName": "Hoa",
+      "lastName": "Demo",
+      "email": "hoa.controller@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "controller"
+      ]
+    },
+    {
+      "username": "quang.legal",
+      "firstName": "Quang",
+      "lastName": "Demo",
+      "email": "quang.legal@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "legal_representative"
+      ]
+    },
+    {
+      "username": "thu.manager",
+      "firstName": "Thu",
+      "lastName": "Demo",
+      "email": "thu.manager@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "detection_manager"
+      ]
+    },
+    {
+      "username": "son.auditor",
+      "firstName": "Son",
+      "lastName": "Demo",
+      "email": "son.auditor@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "auditor"
+      ]
+    },
+    {
+      "username": "vy.fraud",
+      "firstName": "Vy",
+      "lastName": "Demo",
+      "email": "vy.fraud@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "fraud_analyst"
+      ]
+    }
+  ]
+}

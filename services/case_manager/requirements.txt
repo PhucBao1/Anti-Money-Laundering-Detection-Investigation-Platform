@@ -4,6 +4,9 @@ uvicorn>=0.20.0
 pydantic>=2.0.0
 pydantic-settings>=2.0.0
 
+# Verifies Keycloak access tokens
+pyjwt[crypto]>=2.9.0
+
 # Investigation agent and LLM client
 langgraph>=0.2.0
 openai>=1.0.0
