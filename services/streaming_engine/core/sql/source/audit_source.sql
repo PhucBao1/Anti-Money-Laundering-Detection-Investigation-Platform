@@ -2,8 +2,10 @@
 -- `fraud.decisions.audit`. Every decision, including the approvals — an approval that
 -- turns out to be laundering is the case an investigator most needs to replay.
 --
--- Schema mirrors the payload built in
--- services/model_serving/src/services/inference_service.decide().
+-- Schema is a subset of libs/schemas/pydantic_models/decision.py; other fields are ignored.
+--
+-- TIMESTAMP_LTZ, because the producer writes UTC with a trailing Z. Flink parses that into a
+-- plain TIMESTAMP as NULL, silently, since ignore-parse-errors is on.
 --
 -- `timestamp` is quoted because it is a reserved word; the insert aliases it to
 -- decided_at. `feature_snapshot` is kept as a map rather than flattened: the 15
@@ -16,7 +18,7 @@ CREATE TABLE raw_audit_events (
     decision            STRING,
     risk_score          DOUBLE,
     feature_snapshot    MAP<STRING, DOUBLE>,
-    `timestamp`         TIMESTAMP(3),
+    `timestamp`         TIMESTAMP_LTZ(3),
     event_type          STRING
 )
 WITH (

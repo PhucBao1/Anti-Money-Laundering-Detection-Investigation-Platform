@@ -8,7 +8,7 @@ SELECT
     decision,
     risk_score,
     feature_snapshot,
-    `timestamp` AS decided_at,
+    CAST(`timestamp` AS TIMESTAMP(3)) AS decided_at,
     event_type
 FROM raw_audit_events
 WHERE event_type = 'audit'

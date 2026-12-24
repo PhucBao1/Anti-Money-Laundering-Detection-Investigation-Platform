@@ -213,6 +213,29 @@ def test_audit_insert_keeps_only_decisions(t_env):
     assert "decided_at" in select
 
 
+def test_the_audit_source_reads_the_time_the_scorer_writes(t_env, tmp_path):
+    """Every decision used to land with a NULL time: Flink cannot read "+00:00"."""
+    import json
+
+    from tests.factories import decision_event
+
+    (tmp_path / "events.json").write_text(json.dumps(
+        decision_event(timestamp="2026-12-25T01:02:03.456789+00:00")) + "\n")
+    ddl = load_sql("source/audit_source.sql")
+    columns = ddl[:ddl.index("WITH (")]
+    t_env.get_config().set("table.local-time-zone", "UTC")
+    t_env.execute_sql(columns + f"""WITH (
+        'connector' = 'filesystem', 'path' = '{tmp_path}', 'format' = 'json',
+        'json.timestamp-format.standard' = 'ISO-8601',
+        'json.ignore-parse-errors' = 'true')""")
+
+    select = load_sql("transformations/audit_to_iceberg.sql")
+    select = select[select.index("SELECT"):]
+    rows = list(t_env.execute_sql(
+        f"SELECT CAST(decided_at AS STRING), risk_score FROM ({select})").collect())
+    assert [tuple(r) for r in rows] == [("2026-12-25 01:02:03.456", 0.2227)]
+
+
 def test_the_audit_sink_upserts_rather_than_appends():
     """
     Kafka is at-least-once and Flink replays from its last checkpoint. An

@@ -132,6 +132,8 @@ def build_streaming_job():
         env, environment_settings=EnvironmentSettings.new_instance().in_streaming_mode().build())
 
     t_env.get_config().set("table.exec.state.ttl", "0")
+    # Casting TIMESTAMP_LTZ to TIMESTAMP uses the session zone; every stored time is UTC.
+    t_env.get_config().set("table.local-time-zone", "UTC")
 
     for statement in SOURCE_DDL + VIEW_DDL + SINK_DDL:
         t_env.execute_sql(load_sql(statement))
