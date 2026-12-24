@@ -238,6 +238,9 @@ Không tự kết luận hay tự nộp STR; không chặn khách chỉ vì đi�
 | B8 | Airflow DAG trỏ cứng tới `/home/bao/BaoBao/Project1`: đang chạy code **bản cũ**, không phải repo này | **[đo]** 4 file DAG | Cao |
 | B9 | Hồ sơ bằng chứng thiếu số tiền gốc, loại tiền, hình thức thanh toán | **[đọc]** | Trung bình |
 | B10 | `train_gbm.py` để `min_child_weight=1e-3`, trong khi model đang dùng được train với 1000. Code trong repo không tạo ra model đang chạy | **[đọc]** metrics của bản cũ | Cao |
+| B11 | API nhận giao dịch trả 202 rồi mới gửi Kafka bằng `BackgroundTask`. Tiến trình tắt giữa hai bước là mất giao dịch, dù bên gửi đã được báo nhận | **[đọc]** `services/ingestion_api/src/api/routes.py` | Cao |
+| B12 | Consumer mở vụ việc thất bại thì không commit, nhưng vẫn đọc tiếp. Sự kiện sau thành công sẽ commit offset cao hơn, nên sự kiện hỏng bị bỏ qua | **[đọc]** `services/case_manager/src/consumer.py` | Cao |
+| B13 | Kho feature lỗi thì trả về toàn số 0, giống hệt tài khoản mới. Tài khoản rủi ro có thể trông sạch, và quyết định không ghi là thiếu dữ liệu | **[đọc]** `services/model_serving/src/services/feature_service.py` | Cao |
 
 ### 6.3 Clone mới không chạy được
 
@@ -386,6 +389,8 @@ Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi 
 - [ ] B1, B2, B3, B9: thêm `scores`, `event_time`, trường tiền gốc vào sự kiện; SHAP dùng đúng danh sách feature của model. Mỗi lỗi một test **lấy sự kiện do serving thật sự phát ra**, không tự viết.
 - [ ] B7: xác thực và phân quyền cho case API; danh tính lấy từ token.
 - [ ] B8: đường dẫn DAG lấy từ biến môi trường.
+- [ ] B11, B12: chỉ báo đã nhận sau khi sự kiện được lưu bền; consumer thử lại hoặc chuyển sang hàng chờ lỗi thay vì bỏ qua. Test bằng cách tắt Kafka và database giữa chừng.
+- [ ] B13: tách "không có lịch sử" khỏi "không đọc được"; ghi cờ thiếu dữ liệu vào quyết định và vụ việc. Đầu vào của model giữ nguyên để không lệch với lúc train.
 - [ ] Bỏ API key mặc định; sửa compose và `.env.example`; thay image MinIO.
 - [ ] CI build đủ mọi image; thêm job "clone mới → chạy → gửi một giao dịch → có case".
 

@@ -1,7 +1,7 @@
 # Lộ trình theo slice
 
 > Trạng thái: Draft · Ngày: 24/12/2026, xếp lại thứ tự 25/12/2026
-> Nguồn: [PRD](PRD.md) (bản đầu gồm gì) · [PLATFORM_SCOPE](PLATFORM_SCOPE.md) (phạm vi, clone gì, khác gì) · [PRODUCT_RESEARCH](PRODUCT_RESEARCH.md) (lõi AML) · [BUSINESS_WORKFLOWS](BUSINESS_WORKFLOWS.md) · [PAIN_POINTS](PAIN_POINTS.md) · [AGENT_IMPACT](AGENT_IMPACT.md) · [UI_UX](../ui/UI_UX.md) · [TARGET_ARCHITECTURE](../architecture/TARGET_ARCHITECTURE.md) · [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md) (lỗi B1–B10 và cách dời repo)
+> Nguồn: [PRD](PRD.md) (bản đầu gồm gì) · [PLATFORM_SCOPE](PLATFORM_SCOPE.md) (phạm vi, clone gì, khác gì) · [PRODUCT_RESEARCH](PRODUCT_RESEARCH.md) (lõi AML) · [BUSINESS_WORKFLOWS](BUSINESS_WORKFLOWS.md) · [PAIN_POINTS](PAIN_POINTS.md) · [AGENT_IMPACT](AGENT_IMPACT.md) · [UI_UX](../ui/UI_UX.md) · [TARGET_ARCHITECTURE](../architecture/TARGET_ARCHITECTURE.md) · [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md) (lỗi B1–B13 và cách dời repo)
 
 ## Nguyên tắc
 
@@ -15,11 +15,11 @@
 
 | Bước | Việc | Gồm | Xong khi |
 |---|---|---|---|
-| **1. Nền chạy được** (đang làm) | Dọn repo, lấy lại file thiếu, sửa lỗi, đăng nhập | Slice 0 trừ phần đo lại model và B10; US-1.9 | Một giao dịch thử thành vụ việc có điểm, giờ, tiền đúng |
+| **1. Nền chạy được** (đang làm) | Dọn repo, lấy lại file thiếu, sửa lỗi, đăng nhập | Slice 0 trừ phần đo lại model và B10; US-1.9 | Một giao dịch thử thành vụ việc có điểm, giờ, tiền đúng; tắt từng phần giữa chừng không mất giao dịch hay vụ việc |
 | **2. Sắp lại cấu trúc** | Dời thư mục, luật import | [Giai đoạn 4 của RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình) | Luồng ở bước 1 và mọi test cho kết quả như trước |
-| **3. Giao diện và vụ việc** | Hàng đợi theo khách, chi tiết, duyệt hai người | US-1.1, 1.4 đến 1.7, 1.10 đến 1.14 | Xử lý xong một vụ trên giao diện |
+| **3. Giao diện và vụ việc** | Hàng đợi theo khách, chi tiết, duyệt hai người | US-1.1, 1.4 đến 1.7, 1.10 đến 1.15 | Xử lý xong một vụ trên giao diện |
 | **4. Trợ lý AI** | Tóm tắt, hỏi đáp, nháp báo cáo | Slice 3; phần nào vào bản đầu thì xem [PRD](PRD.md#3-bản-đầu-gồm-gì) | Nháp được duyệt, mọi số truy được về bằng chứng |
-| **5. Luật và đồ thị** | Cấu hình luật, chạy thử luật, đồ thị toàn màn hình | US-2.6, 2.8, 2.9 | Đổi ngưỡng không sửa code, thấy trước tác động |
+| **5. Luật và đồ thị** | Cấu hình luật, chạy thử luật, tìm vòng tiền trên toàn bộ giao dịch, đồ thị toàn màn hình | US-2.6, 2.8, 2.9, 2.10 | Đổi ngưỡng không sửa code, thấy trước tác động |
 | **6. Đo lại và nâng model** | Đo lại model cũ trước, rồi mới thêm feature và model | Giai đoạn 2 của RESTRUCTURE_PLAN, B10; US-1.2, 1.3, 1.8, 2.1 đến 2.5, 2.7 | `docs/results.md` tái tạo bằng một lệnh |
 | **7. Mở rộng** | Lừa đảo, biết khách hàng, quản trị | Slice 4, 5, 6 | Theo từng slice |
 
@@ -54,7 +54,7 @@
 Chính là giai đoạn 0, 1 và 2 của [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình). Phần đo lại (giai đoạn 2 và B10) làm ở bước 6.
 
 - Khóa phiên bản, xuống dòng LF, lấy lại file thiếu, ghi mốc test.
-- Sửa B1, B2, B3, B7, B8, B9, B10.
+- Sửa B1, B2, B3, B7, B8, B9, B10, B11, B12, B13.
 - Đo lại trên phần chính 01–16/09, tách phần đuôi.
 - Chốt khuôn tín hiệu chung, chuẩn lỗi API và envelope sự kiện. Viết ADR 1–4.
 
@@ -80,6 +80,7 @@ Chính là giai đoạn 0, 1 và 2 của [RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.
 | US-1.12 | Nhật ký chỉ ghi thêm | Mọi lần xem, sửa, duyệt đều truy được |
 | US-1.13 | Yêu cầu thông tin nằm trong case | Có hạn và người nhận; chặn câu chữ làm lộ việc điều tra |
 | US-1.14 | Trang chủ theo vai | Mở app là thấy việc cần làm trước, không phải biểu đồ |
+| US-1.15 | Xem bằng chứng trước, điểm model sau | Người dùng ghi nhận định rồi mới mở được điểm; lưu cả hai để so với cách hiện điểm ngay |
 
 US-1.11 phải có từ đầu: không lấy mẫu sớm thì slice 6 không có dữ liệu để ước lượng bỏ sót.
 
@@ -100,6 +101,7 @@ US-1.11 phải có từ đầu: không lấy mẫu sớm thì slice 6 không có
 | US-2.8 | Màn hình luật và chạy thử | Thấy số alert và chuỗi bị mất trước khi gửi duyệt; người sửa không tự bật |
 | US-2.9 | Đồ thị dòng tiền toàn màn hình | Trục cố định; tài khoản quan trọng không bao giờ bị gom |
 | US-2.7 | Model thử chạy cạnh model đang dùng | So ở cùng ngân sách, không ảnh hưởng hàng đợi |
+| US-2.10 | Tìm vòng tiền trên toàn bộ giao dịch, không chờ model gắn cờ | Bắt được vòng mà model bỏ sót; kết quả thành cảnh báo trong hàng đợi |
 
 **Cổng DL:** chỉ đưa M3 hoặc M4 vào serving nếu recall ở N khách mỗi ngày tăng, khoảng tin cậy không chứa 0, và không typology nào tụt quá ngưỡng đã chốt.
 
@@ -126,6 +128,7 @@ US-1.11 phải có từ đầu: không lấy mẫu sớm thì slice 6 không có
 | US-3.13 | Hồ sơ đính kèm | Tự xuất sao kê từ ít nhất 6 tháng trước, sơ đồ dòng tiền và danh mục tài liệu |
 | US-3.14 | Ba chữ ký, bổ sung và thay thế báo cáo | Người lập không tự kiểm soát; báo cáo sau trỏ về báo cáo trước |
 | US-3.15 | Hỏi trong phạm vi case | Dùng lại tool cố định; không chạy SQL tự do |
+| US-3.16 | Cài bản nháp cố ý sai để thử người duyệt | Báo tỷ lệ phát hiện, ghi rõ cỡ mẫu; chỉ dùng trên case thử, không lẫn vào case thật |
 
 **Số đo chặn:** không được bỏ sót ca cần chuyển tiếp nhiều hơn luồng hiện tại, tính cả độ ổn định qua nhiều lần chạy.
 
@@ -149,6 +152,7 @@ US-1.11 phải có từ đầu: không lấy mẫu sớm thì slice 6 không có
 | US-4.10 | Bàn xử lý gian lận: gọi lại | Có đồng hồ, bối cảnh, câu gợi ý; chỉ gọi số đã đăng ký |
 | US-4.11 | Tra soát và lần theo tiền | Thấy tiền còn ở đâu; hạn trả lời là cấu hình |
 | US-4.12 | **A8** chuẩn bị và tóm tắt cuộc gọi | Hơn kịch bản tĩnh; người sửa được trước khi lưu |
+| US-4.13 | Kết luận rửa tiền làm tăng rủi ro người nhận | Giao dịch kế tiếp tới tài khoản đó đổi mức xử lý; không lộ lý do cho vai gian lận hay khách (US-4.9) |
 
 **Số đo chặn:** tỷ lệ giao dịch bình thường bị hỏi không vượt mức đã chốt trước.
 

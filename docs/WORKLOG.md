@@ -4,6 +4,23 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Đưa 6 ý từ tài liệu thiết kế khác vào kế hoạch
+
+**Đã làm**
+- So kế hoạch với tài liệu "Nền tảng chống gian lận và rửa tiền: thiết kế sản phẩm và kỹ thuật" của chủ repo.
+- Thêm B11–B13 vào [RESTRUCTURE_PLAN](RESTRUCTURE_PLAN.md) và US-1.15, 2.10, 3.16, 4.13 vào [lộ trình](product/ROADMAP.md); cập nhật [PRD](product/PRD.md).
+
+**Quyết định**
+- Giữ thứ tự làm AML trước. Tài liệu kia làm chặn lừa đảo trước, nhưng phần đó cần tự xây bộ mô phỏng thiết bị và phiên đăng nhập.
+
+**Phát hiện, chưa sửa**
+- B11, B12, B13 đều mới đọc code, chưa dựng lại lỗi bằng test.
+
+**Kiểm tra**
+- Link trong `docs/`: không link nào hỏng. Chưa kiểm các số trích nguồn ngoài trong tài liệu kia, nên không chép số nào sang.
+
+---
+
 ## 2026-12-25 · PRD và thứ tự làm mới
 
 **Đã làm**

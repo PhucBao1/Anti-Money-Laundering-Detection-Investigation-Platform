@@ -37,7 +37,8 @@ Tương ứng bước 1–4 trong [ROADMAP](ROADMAP.md#thứ-tự-làm).
 | Chi tiết vụ việc: lý do, dòng thời gian, sơ đồ dòng tiền, hồ sơ khách | US-1.7, 1.10, 1.13 |
 | Người lập khác người duyệt | US-1.6 |
 | Lấy mẫu ngẫu nhiên khách dưới ngưỡng, để sau này ước lượng bỏ sót (K1) | US-1.11 |
-| AI tóm tắt, hỏi đáp, nêu bằng chứng ủng hộ và phản đối (K2) | US-3.1, 3.3, 3.6 đến 3.10, 3.15 |
+| Xem bằng chứng trước, điểm model sau | US-1.15 |
+| AI tóm tắt, hỏi đáp, nêu bằng chứng ủng hộ và phản đối (K2) | US-3.1, 3.3, 3.6 đến 3.10, 3.15, 3.16 |
 | Nháp báo cáo theo Mẫu 01, đủ ba chữ ký (K3) | US-3.4, 3.12, 3.14 |
 
 **Chưa có trong bản đầu**
@@ -45,6 +46,8 @@ Tương ứng bước 1–4 trong [ROADMAP](ROADMAP.md#thứ-tự-làm).
 - Model mới và số đo model mới. Bản đầu dùng model hiện có qua API.
 - Agent tự chọn bước và agent kiểm tra chéo (US-3.2, 3.5), chạy ngầm so với người (US-3.11), hồ sơ đính kèm tự động (US-3.13).
 - Con số ước lượng bỏ sót. Bản đầu chỉ thu mẫu.
+- Tìm vòng tiền trên toàn bộ giao dịch (US-2.10, bước 5). Bản đầu chỉ kiểm giao dịch đã bị gắn cờ, nên vòng mà model bỏ sót thì vẫn sót.
+- Kết luận rửa tiền tác động lại giao dịch kế tiếp (US-4.13, bước 7).
 
 **Không làm:** tự đóng vụ việc, tự gửi báo cáo, tự khóa tài khoản, dùng dữ liệu khách hàng thật.
 
@@ -56,11 +59,13 @@ Các mức dưới đây là **đề xuất, chưa đo**.
 |---|---|
 | Chạy được không? | Máy mới: một lệnh bật hệ thống, một lệnh gửi giao dịch thử, thấy vụ việc trong 60 giây |
 | Dữ liệu đúng không? | Giờ, số tiền, điểm trong vụ việc khớp giao dịch gốc và kết quả chấm, ở mọi ca thử |
-| Có mất vụ việc không? | Tắt database giữa chừng rồi bật lại: đủ vụ việc, không trùng |
+| Có mất dữ liệu không? | Tắt Kafka hoặc database giữa chừng rồi bật lại: đủ giao dịch và vụ việc, không trùng |
+| Thiếu dữ liệu có bị giấu không? | Tắt kho feature: vụ việc ghi rõ là thiếu dữ liệu, không hiện như tài khoản sạch |
 | Có bảo mật không? | Không có token thì bị từ chối; người lập tự duyệt thì bị từ chối |
 | Giao diện dùng được không? | Xử lý xong một vụ từ hàng đợi tới đủ chữ ký, chỉ dùng bàn phím |
 | AI có bịa không? | Mọi mã tài khoản, số tiền, ngày trong nháp đều truy được về bằng chứng, trên cả bộ đánh giá |
 | Tắt AI thì sao? | Vẫn xử lý được trọn một vụ |
+| Người dùng có tin AI quá không? | Cài bản nháp sai vào case thử, báo tỷ lệ phát hiện. Chưa đặt mức đạt vì chưa có người thử |
 | AI có ích không? | So với mẫu điền sẵn theo [AGENT_IMPACT mục 8](AGENT_IMPACT.md#8-đo-tác-động). Không hơn thì giữ mẫu |
 
 Chưa đặt chỉ tiêu cho độ chính xác của model: số cũ bị méo, phải đo lại ở bước 6 rồi mới đặt.
