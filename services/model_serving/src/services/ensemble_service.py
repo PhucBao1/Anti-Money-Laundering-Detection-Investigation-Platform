@@ -24,7 +24,10 @@ from opentelemetry import trace
 from libs.features.aml import build_features, feature_vector
 from services.model_serving.src.core.config import settings
 from services.model_serving.src.services.model_registry import load_bundle
-from services.model_serving.src.services.redis_feature_service import get_embeddings
+from services.model_serving.src.services.redis_feature_service import (
+    FeatureStoreUnavailable,
+    get_embeddings,
+)
 from services.model_serving.src.services.rules_engine import evaluate_rules
 
 # `final_score` blends the two for RANKING — an analyst queue sorted by it puts the
@@ -110,17 +113,21 @@ def compute_final_risk(transaction, feature_bundle: dict) -> dict:
     columns = list(bundle["feature_columns"])
     wants_graph = any(c.startswith("h_") for c in columns) or bundle.get("gnn")
 
+    missing = list(feature_bundle.get("missing", ()))
     h_src = h_dst = None
     if wants_graph:
         # A missing embedding is a COLD ACCOUNT, not an error. redis_feature_service counts
         # every miss — and that counter is the ONLY signal that the nightly materialisation
         # died, because the request still succeeds and the model just goes quiet.
-        h_src, h_dst = get_embeddings(transaction.sender_node, transaction.receiver_node)
+        try:
+            h_src, h_dst = get_embeddings(transaction.sender_node, transaction.receiver_node)
+        except FeatureStoreUnavailable:
+            missing.append("graph_embeddings")
 
     span = trace.get_current_span()
     _t0 = time.perf_counter()
-    margin = float(bundle["model"].predict(
-        [feature_vector(features, columns, h_src, h_dst)], raw_score=True)[0])
+    vector = feature_vector(features, columns, h_src, h_dst)
+    margin = float(bundle["model"].predict([vector], raw_score=True)[0])
     span.set_attribute("aml.gbm_inference_ms", (time.perf_counter() - _t0) * 1000)
 
     # THREE NUMBERS, THREE JOBS. Conflating any two of them costs one of them.
@@ -180,6 +187,9 @@ def compute_final_risk(transaction, feature_bundle: dict) -> dict:
         "rule_score": rule_score,
         "rule_hits": rule_hits,
         "model_features": features,
+        # The exact input the trees saw, so the explanation is of this score and no other.
+        "model_vector": vector,
+        "missing_features": missing,
         "velocity_features": velocity,
         # True when the graph was WANTED but one or both embeddings came back None — a cold
         # account, or the nightly materialisation job died. False when the bundle has no graph

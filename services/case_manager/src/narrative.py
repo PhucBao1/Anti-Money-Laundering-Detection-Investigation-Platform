@@ -20,11 +20,16 @@ def evidence_pack(case: Case, history: dict | None = None) -> dict:
             "id": case.transaction_id,
             "from": case.sender_node,
             "to": case.receiver_node,
-            "at": case.decided_at.isoformat(),
+            "at": (case.event_time or case.decided_at).isoformat(),
+            **{name: value for name, value in (
+                ("amount_paid", case.amount_paid), ("pay_currency", case.pay_currency),
+                ("amount_received", case.amount_received), ("recv_currency", case.recv_currency),
+                ("payment_format", case.payment_format)) if value is not None},
         },
         "model": {
             # The raw probability is tiny even for risky cases, so the percentile comes first.
-            "risk_percentile": round(case.risk_score, 6),
+            "risk_percentile": round(
+                case.risk_score if case.model_risk is None else case.model_risk, 6),
             "calibrated_probability": round(case.model_score, 6),
         },
         # Include the observed values: analysts and regulators need the reason, not only the score.
@@ -36,6 +41,9 @@ def evidence_pack(case: Case, history: dict | None = None) -> dict:
             {"feature": f.feature, "contribution": f.contribution} for f in case.top_features
         ],
     }
+
+    if case.missing_features:
+        pack["not_available_at_decision"] = case.missing_features
 
     if case.ring:
         # Comes from the graph, not from a model.

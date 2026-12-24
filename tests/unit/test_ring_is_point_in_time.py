@@ -26,6 +26,7 @@ import inspect
 from libs.features.aml import FEATURE_COLUMNS, GRAPH_FEATURE_COLUMNS
 from libs.schemas.pydantic_models.case import Case
 from services.case_manager.src import consumer, graph
+from tests.factories import decision_event
 
 
 def _executable(fn) -> str:
@@ -129,14 +130,7 @@ def test_the_ring_check_is_not_on_the_scoring_path():
 
 def test_a_case_can_carry_a_ring_and_does_not_require_one():
     """Most flagged transfers close no ring. The field is evidence, not a schema requirement."""
-    event = {
-        "transaction_id": "t1", "sender_node": "A", "receiver_node": "B",
-        "decision": "REVIEW", "risk_score": 0.9,
-        "scores": {"model_score": 0.01, "rule_score": 1.0},
-        "rule_hits": [], "top_features": [], "feature_snapshot": {},
-        "timestamp": "2022-09-06T13:24:00+00:00", "event_type": "audit",
-    }
-    case = Case.from_audit_event(event)
+    case = Case.from_audit_event(decision_event())
     assert case.ring is None
 
     case.ring = {"hops": 12, "days": 5, "accounts": ["A", "B", "C", "A"]}
@@ -154,9 +148,15 @@ def test_a_dead_graph_does_not_lose_the_case(monkeypatch):
 
     monkeypatch.setattr(graph, "closes_a_ring", explode)
 
-    event = {"sender_node": "A", "receiver_node": "B", "timestamp": "2022-09-06T13:24:00+00:00",
-             "transaction_id": "t1"}
-    assert consumer.enrich_with_ring(event) is None      # no exception escapes
+    assert consumer.enrich_with_ring(decision_event()) is None      # no exception escapes
+
+
+def test_the_ring_is_searched_at_the_time_of_the_transfer(monkeypatch):
+    """B2: it was searched at the time of the decision, so a replayed transfer found nothing."""
+    asked = {}
+    monkeypatch.setattr(graph, "closes_a_ring", lambda **kwargs: asked.update(kwargs))
+    consumer.enrich_with_ring(decision_event(event_time="2022-09-06T13:24:00Z"))
+    assert asked["at"] == "2022-09-06T13:24:00Z"
 
 
 def test_the_closing_hop_is_added_back_to_the_path():

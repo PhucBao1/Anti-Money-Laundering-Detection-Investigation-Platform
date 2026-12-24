@@ -88,3 +88,32 @@ def test_a_case_with_neither_still_opens(db):
     stored = db.get(case.case_id)
     assert stored.ring is None
     assert stored.llm_triage is None
+
+
+def test_the_transfer_and_missing_inputs_survive_the_round_trip(db):
+    from libs.schemas.pydantic_models.case import Case
+    from tests.factories import decision_event
+
+    case = Case.from_audit_event(decision_event(
+        transaction_id="test_roundtrip_txn_003", missing_features=["sender_history"]))
+    case.case_id = "test_roundtrip_003"
+    assert db.upsert(case) is True
+
+    frozen = ("model_risk", "model_score", "rule_score", "event_time", "amount_paid",
+              "pay_currency", "amount_received", "recv_currency", "payment_format",
+              "missing_features", "rule_hits", "top_features", "decided_at")
+    stored = db.get(case.case_id)
+    assert {f: getattr(stored, f) for f in frozen} == {f: getattr(case, f) for f in frozen}
+
+
+def test_migrations_run_once_and_upgrade_an_old_database(db):
+    """The schema was one CREATE TABLE IF NOT EXISTS, so new columns never reached old tables."""
+    with psycopg2.connect(DSN) as conn, conn.cursor() as cur:
+        cur.execute("DROP TABLE schema_migrations")
+        cur.execute("ALTER TABLE cases DROP COLUMN amount_paid")
+    db.init_schema(DSN)
+    db.init_schema(DSN)
+    with psycopg2.connect(DSN) as conn, conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM schema_migrations")
+        assert cur.fetchone()[0] == len(list(db.MIGRATIONS.glob("*.sql")))
+        cur.execute("SELECT amount_paid FROM cases LIMIT 1")

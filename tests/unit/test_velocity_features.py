@@ -178,15 +178,18 @@ def test_the_three_feature_lists_agree():
     assert config.VELOCITY_FEATURES == VELOCITY_FEATURES
 
 
-def test_serving_reads_fan_in_from_the_receivers_hash():
-    """
-    Flink writes each account's velocity and fan-in under that account's OWN key:
-    `distinct_senders_1h` for account X counts who paid X. Reading only the sender's
-    hash hands the model zeros for the GATHER half of every gather-scatter.
-    """
-    from pathlib import Path
-    source = (Path(__file__).resolve().parents[2] / "services" / "model_serving" /
-              "src" / "services" / "feature_service.py").read_text()
+def test_serving_reads_fan_in_from_the_receivers_hash(monkeypatch):
+    """Fan-in is stored under the receiver's key; the sender's hash holds somebody else's."""
+    from services.model_serving.src.services import feature_service
+    from services.model_serving.src.utils.feature_validator import DEFAULT_VELOCITY_FEATURES
 
-    assert "get_velocity_features(src_node)" in source
-    assert "get_velocity_features(dst_node)" in source
+    hashes = {"SRC": {"distinct_receivers_1h": 7, "distinct_senders_1h": 99},
+              "DST": {"distinct_receivers_1h": 99, "distinct_senders_1h": 5}}
+    monkeypatch.setattr(feature_service, "account_states",
+                        lambda src, dst: ({src: {}, dst: {}}, set()))
+    monkeypatch.setattr(feature_service, "get_velocity_features",
+                        lambda node: {**DEFAULT_VELOCITY_FEATURES, **hashes[node]})
+
+    velocity = feature_service.get_online_features("SRC", "DST")["velocity"]
+    assert velocity["distinct_receivers_1h"] == 7
+    assert velocity["distinct_senders_1h"] == 5

@@ -28,6 +28,14 @@ resource "azurerm_eventhub" "decisions" {
   message_retention = 1 # days — a demo does not need a week of replay
 }
 
+# Audit events that could not become a case.
+resource "azurerm_eventhub" "decisions_dlq" {
+  name              = "fraud.decisions.audit.dlq"
+  namespace_id      = azurerm_eventhub_namespace.this.id
+  partition_count   = 1
+  message_retention = 7
+}
+
 # The raw ingestion topic.
 resource "azurerm_eventhub" "transactions" {
   name              = "transactions.raw"

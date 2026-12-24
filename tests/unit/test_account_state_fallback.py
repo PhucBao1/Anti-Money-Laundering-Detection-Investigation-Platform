@@ -46,7 +46,7 @@ def test_redis_wins_when_it_has_the_account(monkeypatch):
     stub_redis(monkeypatch, {SRC: FRESH, DST: FRESH})
     stub_feast(monkeypatch, {SRC: NIGHTLY, DST: NIGHTLY})
 
-    states = feature_service.account_states(SRC, DST)
+    states, _ = feature_service.account_states(SRC, DST)
     assert states[SRC]["out_degree"] == 1277, "the nightly snapshot must not shadow Flink"
 
 
@@ -59,7 +59,7 @@ def test_feast_is_consulted_only_for_the_accounts_redis_missed(monkeypatch):
         return {node: NIGHTLY for node in nodes}
     monkeypatch.setattr(feature_service, "fetch_account_states", fetch)
 
-    states = feature_service.account_states(SRC, DST)
+    states, _ = feature_service.account_states(SRC, DST)
 
     assert asked == [DST], "no point paying for a Feast lookup Redis already answered"
     assert states[SRC]["out_degree"] == 1277
@@ -70,7 +70,7 @@ def test_a_total_miss_scores_the_account_as_cold(monkeypatch):
     stub_redis(monkeypatch, {})
     stub_feast(monkeypatch, {})
 
-    states = feature_service.account_states(SRC, DST)
+    states, _ = feature_service.account_states(SRC, DST)
     # Zeros are not a placeholder: the training frame recorded exactly this for an
     # account's first transaction.
     assert states[SRC] == DEFAULT_ACCOUNT_STATE
@@ -81,7 +81,7 @@ def test_a_feast_outage_degrades_rather_than_raises(monkeypatch):
     stub_redis(monkeypatch, {})
     stub_feast(monkeypatch, ConnectionError("registry unreachable"))
 
-    states = feature_service.account_states(SRC, DST)
+    states, _ = feature_service.account_states(SRC, DST)
     assert states[SRC] == DEFAULT_ACCOUNT_STATE
 
 
@@ -90,7 +90,7 @@ def test_redis_alone_is_enough_when_feast_is_down(monkeypatch):
     stub_redis(monkeypatch, {SRC: FRESH, DST: FRESH})
     stub_feast(monkeypatch, ConnectionError("registry unreachable"))
 
-    states = feature_service.account_states(SRC, DST)
+    states, _ = feature_service.account_states(SRC, DST)
     assert states[SRC]["out_degree"] == 1277
     assert states[DST]["in_degree"] == 12
 

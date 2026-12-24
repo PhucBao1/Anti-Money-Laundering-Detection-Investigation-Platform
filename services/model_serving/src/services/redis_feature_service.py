@@ -25,6 +25,11 @@ from services.model_serving.src.utils.feature_validator import DEFAULT_VELOCITY_
 
 FEATURE_TTL_SECONDS = 300
 
+
+class FeatureStoreUnavailable(RuntimeError):
+    """The store could not be read. Not the same as an account it holds nothing for."""
+
+
 _INT_FIELDS = ("tx_count_1h", "distinct_receivers_1h", "distinct_banks_1h",
                "tx_count_in_1h", "distinct_senders_1h", "distinct_sender_banks_1h")
 _FLOAT_FIELDS = ("total_amount_1h", "avg_amount_1h", "max_amount_1h",
@@ -48,6 +53,8 @@ def get_account_state(account_id: str) -> dict | None:
     rather than mistaking an unwritten key for an account with no history. No
     freshness check: unlike velocity, this value does not go stale — an account's
     cumulative totals are still true tomorrow.
+
+    Raises FeatureStoreUnavailable when Redis cannot be read.
     """
     try:
         data = redis_client.hgetall(build_account_key(account_id))
@@ -60,9 +67,9 @@ def get_account_state(account_id: str) -> dict | None:
         state.update({f: float(data[f]) for f in ACCOUNT_FLOAT_FIELDS if f in data})
         return state or None
 
-    except Exception:
+    except Exception as exc:
         REDIS_ERRORS.inc()
-        return None
+        raise FeatureStoreUnavailable(f"account state for {account_id}") from exc
 
 
 def build_velocity_key(account_id: str) -> str:
@@ -93,6 +100,8 @@ def get_velocity_features(account_id: str) -> dict:
     only the sender half, only the receiver half, or both. Missing fields fall back
     to their defaults rather than raising: an account that has sent but not received
     genuinely has no fan-in.
+
+    Raises FeatureStoreUnavailable when Redis cannot be read.
     """
     start = time.time()
     try:
@@ -112,9 +121,9 @@ def get_velocity_features(account_id: str) -> dict:
         features.update({f: float(data[f]) for f in _FLOAT_FIELDS if f in data})
         return features
 
-    except Exception:
+    except Exception as exc:
         REDIS_ERRORS.inc()
-        return dict(DEFAULT_VELOCITY_FEATURES)
+        raise FeatureStoreUnavailable(f"velocity for {account_id}") from exc
 
 
 def get_embeddings(*nodes: str) -> tuple[np.ndarray | None, ...]:
@@ -138,10 +147,10 @@ def get_embeddings(*nodes: str) -> tuple[np.ndarray | None, ...]:
     try:
         blobs = redis_binary_client.mget([build_embedding_key(n) for n in nodes])
         FEATURE_FETCH_LATENCY.observe((time.time() - start) * 1000)
-    except Exception:
+    except Exception as exc:
         REDIS_ERRORS.inc()
         GNN_EMBEDDING_MISSES.inc(len(nodes))
-        return tuple(None for _ in nodes)
+        raise FeatureStoreUnavailable("graph embeddings") from exc
 
     out = []
     for blob in blobs:

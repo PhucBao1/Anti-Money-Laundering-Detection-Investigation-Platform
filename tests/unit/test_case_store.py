@@ -15,23 +15,17 @@ makes Kafka redelivery safe, and the outcome taxonomy that stops invented labels
 the trainer. The store's SQL behaviour is exercised against a real database in
 tests/integration.
 """
-from datetime import datetime, timezone
 
 import pytest
 
 from libs.schemas.pydantic_models.case import (
     Case, CaseOutcome, CaseStatus, make_case_id)
 from services.case_manager.src.consumer import handle
+from tests.factories import decision_event
 
 
 def audit_event(**overrides) -> dict:
-    base = {
-        "transaction_id": "6351ee6ec0896884aa8277c1f64706b4",
-        "sender_node": "66_MULE_OUT",
-        "receiver_node": "77_MULE_IN",
-        "decision": "REVIEW",
-        "risk_score": 0.2227,
-        "scores": {"model_score": 0.0136, "rule_score": 1.0},
+    return decision_event(**{
         "rule_hits": [
             {"rule_id": "SCATTER_10", "typology": "SCATTER", "weight": 0.3,
              "description": "paid 47 distinct counterparties in the last hour",
@@ -39,13 +33,7 @@ def audit_event(**overrides) -> dict:
             {"rule_id": "GATHER_10", "typology": "GATHER", "weight": 0.3,
              "description": "received from 52 distinct senders in the last hour",
              "evidence": {"distinct_senders_1h": 52, "threshold": 10}},
-        ],
-        "top_features": [{"feature": "distinct_banks_1h", "contribution": 3.69}],
-        "feature_snapshot": {"src_outdeg": 1400.0},
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "event_type": "audit",
-    }
-    return {**base, **overrides}
+        ], **overrides})
 
 
 def test_the_case_id_is_derived_from_the_transaction():

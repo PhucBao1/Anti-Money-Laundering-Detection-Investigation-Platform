@@ -1,17 +1,12 @@
-"""
-Online features for one transaction.
+"""Online features for one transaction, and which of them could not be read.
 
-Two stores, two roles:
+  Feast -> each account's cumulative history: the model's structural features.
+  Redis -> the same history kept fresher by Flink, plus the last hour of velocity and fan-in.
 
-  Feast  -> the account's cumulative money-flow history. These ARE the model's
-            structural features (src_outdeg, dst_indeg, src_amt_cum, dst_amt_cum),
-            so the score depends on them.
-  Redis  -> the last hour of windowed velocity and fan-in, written by Flink. The
-            rules engine reads these; the model does not.
+Both endpoints are looked up: a mule shows in the receiver's history, not the sender's.
 
-Both endpoints are looked up, not just the sender. The receiver's history is what
-identifies a mule: money pouring into an account from many senders. A sender-only
-lookup — which is what this service used to do — cannot see it.
+An unreadable store yields the same zeros as an account with no history, so the model input
+does not change. `missing` names those inputs, because the two mean opposite things.
 """
 import time
 
@@ -22,10 +17,15 @@ from services.model_serving.src.core.circuit_breaker import redis_breaker
 from services.model_serving.src.core.config import settings
 from services.model_serving.src.core.metrics import FEATURE_FETCH_LATENCY, FEAST_ERRORS, FEAST_REQUESTS
 from services.model_serving.src.services.redis_feature_service import (
+    FeatureStoreUnavailable,
     get_account_state,
     get_velocity_features,
 )
-from services.model_serving.src.utils.feature_validator import DEFAULT_ACCOUNT_STATE, normalize
+from services.model_serving.src.utils.feature_validator import (
+    DEFAULT_ACCOUNT_STATE,
+    DEFAULT_VELOCITY_FEATURES,
+    normalize,
+)
 
 store = FeatureStore(repo_path=settings.FEAST_REPO_PATH)
 
@@ -41,12 +41,10 @@ ACCOUNT_FEATURES = [
 
 @redis_breaker
 def fetch_account_states(nodes: list[str]) -> dict[str, dict]:
-    """
-    One Feast call for both endpoints. Circuit opens after 5 failures.
+    """Read account history from Feast in one call. Raise when Feast cannot answer.
 
-    A node absent from the online store gets DEFAULT_ACCOUNT_STATE — all zeros,
-    which is exactly what the training frame recorded for an account's first
-    transaction. A cold account is not a degraded lookup.
+    An account Feast holds nothing for gets zeros, which is what training recorded for an
+    account's first transaction.
     """
     FEAST_REQUESTS.inc()
     try:
@@ -56,7 +54,7 @@ def fetch_account_states(nodes: list[str]) -> dict[str, dict]:
         ).to_dict()
     except Exception:
         FEAST_ERRORS.inc()
-        return {node: dict(DEFAULT_ACCOUNT_STATE) for node in nodes}
+        raise
 
     states = {}
     for i, node in enumerate(nodes):
@@ -65,76 +63,76 @@ def fetch_account_states(nodes: list[str]) -> dict[str, dict]:
     return states
 
 
-def account_states(src_node: str, dst_node: str) -> dict[str, dict]:
-    """
-    Three sources, in descending order of freshness. The order is the point.
+def account_states(src_node: str, dst_node: str) -> tuple[dict[str, dict], set[str]]:
+    """Return each account's history, and the accounts whose history could not be read.
 
-    1. Redis, written by Flink's running aggregate — current to the last event.
-    2. Feast, materialised nightly — up to a day stale.
-    3. Zeros — a genuinely cold account.
-
-    Training computed these four features from the rows immediately preceding each
-    transaction. Serving them from the nightly snapshot alone meant an account moving
-    forty transfers a day was scored with a degree tens of units behind: the same
-    feature definition, a different freshness. Flink closes that gap; Feast stays as
-    the backfill that repopulates Redis after a flush, and as the offline source of
-    truth for training.
+    Order of preference: Redis (current to the last event), Feast (up to a day old), zeros.
+    An account counts as unreadable when either store failed and neither supplied a history:
+    the store that failed may be the one that had it.
     """
     resolved: dict[str, dict] = {}
-    missing = []
+    unread: set[str] = set()
+    to_fetch = []
 
-    for node in (src_node, dst_node):
-        state = get_account_state(node)
+    for node in dict.fromkeys((src_node, dst_node)):
+        try:
+            state = get_account_state(node)
+        except FeatureStoreUnavailable:
+            unread.add(node)
+            state = None
         if state:
             resolved[node] = state
         else:
-            missing.append(node)
+            to_fetch.append(node)
 
-    if missing:
+    if to_fetch:
         try:
-            resolved.update(fetch_account_states(missing))
-        except Exception:
-            # Circuit open, or no registry. Scoring a cold-looking account is honest
-            # degradation: the model sees zero history and leans on the transaction's
-            # own features. `feast_errors_total` is what makes it visible.
-            pass
+            fetched = fetch_account_states(to_fetch)
+        except Exception:             # Feast down, or the breaker is open
+            unread.update(to_fetch)
+        else:
+            resolved.update(fetched)
+            unread -= {node for node, state in fetched.items() if any(state.values())}
 
-    # Feast can also answer without raising and without the entity — a registry that
-    # exists but was never materialised for this account. Every requested node must
-    # come back with a state, or the caller reads a KeyError as a cold account.
     for node in (src_node, dst_node):
         resolved.setdefault(node, dict(DEFAULT_ACCOUNT_STATE))
+    return resolved, unread
 
-    return resolved
+
+def _velocity(node: str) -> tuple[dict, bool]:
+    """Return the account's last hour, and whether it was readable."""
+    try:
+        return get_velocity_features(node), True
+    except FeatureStoreUnavailable:
+        return dict(DEFAULT_VELOCITY_FEATURES), False
 
 
 def get_online_features(src_node: str, dst_node: str) -> dict:
-    """
-    Returns:
-        {
-            "src_state": dict   — sender history   -> src_outdeg, src_amt_cum
-            "dst_state": dict   — receiver history -> dst_indeg,  dst_amt_cum
-            "velocity":  dict   — the last hour, for the model AND the rules engine
-        }
+    """Return `src_state`, `dst_state`, `velocity`, and `missing`.
+
+    Fan-in is stored under the receiver's own key, so velocity needs two lookups.
     """
     start = time.time()
 
-    states = account_states(src_node, dst_node)
-
-    # Two lookups, not one. Flink writes each account's velocity and fan-in under that
-    # account's OWN key: `distinct_senders_1h` for account X counts who paid X. So the
-    # receiver's fan-in lives under the receiver's key, and reading only the sender's
-    # would hand the model zeros for the GATHER half of every gather-scatter.
-    sender = get_velocity_features(src_node)
-    receiver = get_velocity_features(dst_node)
+    states, unread = account_states(src_node, dst_node)
+    sender, sender_ok = _velocity(src_node)
+    receiver, receiver_ok = _velocity(dst_node)
 
     velocity = {column: sender[column] for column in SENDER_VELOCITY_COLUMNS}
     velocity.update({column: receiver[column] for column in RECEIVER_FANIN_COLUMNS})
 
     FEATURE_FETCH_LATENCY.observe((time.time() - start) * 1000)
 
+    missing = [name for name, absent in (
+        ("sender_history", src_node in unread),
+        ("receiver_history", dst_node in unread),
+        ("sender_velocity", not sender_ok),
+        ("receiver_velocity", not receiver_ok),
+    ) if absent]
+
     return {
-        "src_state": states.get(src_node, dict(DEFAULT_ACCOUNT_STATE)),
-        "dst_state": states.get(dst_node, dict(DEFAULT_ACCOUNT_STATE)),
+        "src_state": states[src_node],
+        "dst_state": states[dst_node],
         "velocity": velocity,
+        "missing": missing,
     }

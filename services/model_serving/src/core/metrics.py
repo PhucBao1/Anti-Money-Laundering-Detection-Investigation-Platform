@@ -109,11 +109,25 @@ FEAST_ERRORS = Counter(
     "Total Feast errors"
 )
 
-# A decision whose audit event never reached Kafka. The decision still shipped —
-# blocking payments on the availability of the audit log would turn a logging
-# outage into a payments outage — but the compliance record has a hole in it, and
-# an alert should fire on any nonzero rate.
+# The decision still ships when its audit event is lost, because an audit outage must not stop
+# payments. Any nonzero rate is a hole in the compliance record: alert on it.
 AUDIT_PUBLISH_FAILURES = Counter(
     "fraud_audit_publish_failures_total",
-    "Decisions whose audit event could not be published to Kafka",
+    "Decisions whose audit event reached neither the outbox nor Kafka",
+)
+
+AUDIT_OUTBOX_PENDING = Gauge(
+    "fraud_audit_outbox_pending",
+    "Audit events waiting for Kafka to acknowledge them",
+)
+
+EXPLANATION_FAILURES = Counter(
+    "fraud_explanation_failures_total",
+    "Decisions shipped without SHAP contributions because the explainer failed",
+)
+
+MISSING_FEATURES = Counter(
+    "fraud_missing_features_total",
+    "Decisions scored with zeros because a feature store could not be read",
+    ["feature"],
 )

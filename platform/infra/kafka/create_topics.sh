@@ -39,6 +39,9 @@ create fraud.alerts.velocity
 # topic so a materializer outage does not lose compliance records.
 create fraud.decisions.audit --config retention.ms=1209600000
 
+# Audit events that could not become a case. A person has to look, so keep them for 90 days.
+create fraud.decisions.audit.dlq --config retention.ms=7776000000
+
 # Running per-account totals. COMPACTED, not retained by time: each record is the
 # latest snapshot for one account, not an event. A rebuilt materializer must replay
 # one record per account, not one per transaction — and a time-based retention would

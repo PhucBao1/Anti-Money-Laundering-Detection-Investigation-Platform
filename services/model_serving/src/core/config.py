@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     KAFKA_SASL_PASSWORD: str = ""
 
     AUDIT_TOPIC: str = "fraud.decisions.audit"
+    # Must be on a persistent volume, or a replaced container loses unsent events.
+    AUDIT_OUTBOX_PATH: str = "data/audit_outbox.db"
 
     
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
