@@ -169,6 +169,10 @@ services:
         condition: service_completed_successfully
       schema-registry:
         condition: service_healthy
+      postgres-catalog:
+        condition: service_healthy
+      bucket-setup:
+        condition: service_completed_successfully
     environment:
       <<: *flink-environment
     # Detached: main.py waits for a job that never ends, and this container only submits it.
@@ -213,7 +217,8 @@ services:
     volumes:
       - object-store-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8333/healthz || wget -q -O /dev/null http://localhost:8333/status"]
+      # Not localhost: that resolves to ::1 first, and the server listens on IPv4 only.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/healthz"]
       interval: 5s
       timeout: 5s
       retries: 20

@@ -402,32 +402,23 @@ def test_bronze_does_not_store_derived_columns():
     assert "dst_node" not in columns
 
 
-@pytest.mark.parametrize("sink", [
-    "sink/bronze_iceberg_sink.sql",
-    "sink/velocity_features_iceberg_sink.sql",
-    "sink/fraud_alerts_iceberg_sink.sql",
-    "sink/fraud_audit_iceberg_sink.sql",
+@pytest.mark.parametrize("sink,insert,table", [
+    ("bronze", "raw_to_bronze", "bronze.raw_transactions"),
+    ("velocity_features", "velocity_to_iceberg", "gold_serving.velocity_features"),
+    ("fraud_alerts", "alerts_to_iceberg", "gold.fraud_alerts"),
+    ("fraud_audit", "audit_to_iceberg", "gold.fraud_audit"),
 ])
-def test_iceberg_sinks_name_their_target_table(sink):
-    """
-    Flink's Iceberg connector reads `catalog-database` / `catalog-table`. It ignores
-    `database-name` / `table-name` SILENTLY and falls back to the Flink table's own
-    name, so the job wrote `default_database.bronze_transactions` while Spark read
-    `lakehouse.bronze.raw_transactions`. Two tables, no error, no data.
-    """
-    ddl = load_sql(sink)
-    assert "'catalog-database'" in ddl
-    assert "'catalog-table'" in ddl
-    assert "'database-name'" not in ddl
-    assert "'table-name'" not in ddl
+def test_iceberg_tables_live_in_the_shared_catalog(sink, insert, table):
+    assert (f"CREATE TABLE IF NOT EXISTS lakehouse.{table} ("
+            in load_sql(f"sink/{sink}_iceberg_sink.sql"))
+    assert f"INSERT INTO lakehouse.{table}\n" in load_sql(f"transformations/{insert}.sql")
 
 
-def test_iceberg_sinks_use_catalog_impl_for_jdbc():
-    # Flink's connector accepts only hive/hadoop/rest as `catalog-type`.
+def test_table_options_carry_no_credentials():
+    """Iceberg writes a table's WITH options into metadata files anyone with the bucket can read."""
     for path in (SQL_ROOT / "sink").glob("*iceberg*.sql"):
-        ddl = path.read_text()
-        assert "'catalog-type' = 'jdbc'" not in ddl, path.name
-        assert "org.apache.iceberg.jdbc.JdbcCatalog" in ddl, path.name
+        options = path.read_text().split("WITH (")[1]
+        assert "${" not in options and "jdbc" not in options and "s3." not in options, path.name
 
 
 def test_no_credential_is_hardcoded_in_the_sql():

@@ -63,6 +63,10 @@ INSERTS = [
 ]
 if ICEBERG_ENABLED:
     SINK_DDL += [
+        "catalog/lakehouse.sql",
+        "catalog/bronze.sql",
+        "catalog/gold.sql",
+        "catalog/gold_serving.sql",
         "sink/bronze_iceberg_sink.sql",
         "sink/velocity_features_iceberg_sink.sql",
         "sink/fraud_alerts_iceberg_sink.sql",
