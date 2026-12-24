@@ -140,6 +140,9 @@ dev = [
     "deepeval>=4.0.0",
 ]
 
+[tool.setuptools.package-data]
+case_manager = ["data/*.json"]
+
 [tool.setuptools.packages.find]
 where = [
     ".",
