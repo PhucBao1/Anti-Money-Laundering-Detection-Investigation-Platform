@@ -111,7 +111,9 @@ console-test:
 # Drives a real browser against the running platform.
 console-e2e:
 	@$(RUN_WITH_ENV) python -m tests.e2e.open_cases 5
-	@cd frontend && python3 ../tools/with_env.py pnpm e2e
+	@python -m tests.e2e.rule_history add
+	@(cd frontend && python3 ../tools/with_env.py pnpm e2e); code=$$?; \
+		python -m tests.e2e.rule_history remove; exit $$code
 
 lock:
 	tools/lock.sh

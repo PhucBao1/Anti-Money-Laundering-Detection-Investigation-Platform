@@ -120,7 +120,14 @@ jobs:
 
       - name: Flink SQL tests
         # The shared conftest needs the scoring service's libraries, which clash with Flink's.
-        run: pytest tests/unit/test_flink_sql.py -q --noconftest
+        # Python and the JVM sometimes crash each other while shutting down, after the last test.
+        # Leaving at once keeps the tests' own exit code.
+        run: |
+          python -c "
+          import os, sys, pytest
+          code = pytest.main(['tests/unit/test_flink_sql.py', '-q', '--noconftest'])
+          sys.stdout.flush()
+          os._exit(code)"
 
   # The checks that need no model run with the other tests. This grades the real one.
   assistant-eval:
