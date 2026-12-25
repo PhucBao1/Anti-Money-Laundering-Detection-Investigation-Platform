@@ -71,7 +71,8 @@ def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
     # Late imports: both modules need `connect` from this one.
     from case_manager import audit, parties
 
-    cur.execute("SELECT 1 FROM alerts WHERE transaction_id = %s", (alert.transaction_id,))
+    cur.execute("SELECT 1 FROM alerts WHERE source = %s AND transaction_id = %s",
+                (alert.source, alert.transaction_id))
     if cur.fetchone():
         return None
 
@@ -118,9 +119,9 @@ def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
             risk_score, model_risk, model_score, rule_score,
             event_time, amount_paid, pay_currency, amount_received, recv_currency,
             payment_format, missing_features,
-            rule_hits, top_features, feature_snapshot, ring, llm_triage, decided_at)
+            rule_hits, top_features, feature_snapshot, ring, llm_triage, decided_at, source)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s)
         """,
         (alert.alert_id, case_id, due_at, alert.transaction_id, alert.sender_node,
          alert.receiver_node, alert.decision, alert.risk_score, alert.model_risk,
@@ -132,7 +133,7 @@ def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
          json.dumps(alert.feature_snapshot),
          json.dumps(alert.ring) if alert.ring is not None else None,
          json.dumps(alert.llm_triage) if alert.llm_triage is not None else None,
-         alert.decided_at))
+         alert.decided_at, alert.source))
     audit.record(cur, audit.SYSTEM, action, case_id=case_id, party_id=party_id,
                  alert_id=alert.alert_id)
     return case_id

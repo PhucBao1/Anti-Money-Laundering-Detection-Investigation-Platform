@@ -81,6 +81,7 @@ case_manager = [
     "pyjwt[crypto]>=2.9.0",
     "confluent-kafka>=2.3.0",
     "neo4j>=5.0.0",
+    "duckdb>=1.1.0",
     "numpy>=1.23.0",
     "pandas>=1.5.0",
     "pyiceberg>=0.6.0",
@@ -114,6 +115,14 @@ ml = [
     "shap>=0.42.0",
     "evidently>=0.4.0",
     "pyiceberg>=0.6.0",
+]
+
+# Jobs over the whole transfer history that need no Spark: the ring scan, the local store.
+pipelines = [
+    "duckdb>=1.1.0",
+    "numba>=0.57.0",
+    "numpy>=1.23.0",
+    "pyarrow>=14.0.0",
 ]
 
 tools = [

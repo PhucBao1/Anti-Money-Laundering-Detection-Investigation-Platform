@@ -1,6 +1,7 @@
 """Create .env from .env.example, generating a random value for every empty secret.
 
-An existing .env is only extended with variables it lacks; no value in it is changed.
+An existing .env is only extended with variables it lacks. Its values are kept; spaces around
+them, which make a shell treat the value as a command, are removed.
 """
 from __future__ import annotations
 
@@ -13,8 +14,21 @@ REPO = Path(__file__).resolve().parents[1]
 ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 
 
+def read(text: str) -> dict[str, str]:
+    """Return the variables of an env file. A line that is not an assignment is ignored."""
+    return {m[1]: m[2].strip().strip("\"'") for line in text.splitlines()
+            if (m := ASSIGNMENT.match(line.strip()))}
+
+
+def tidy(text: str) -> str:
+    """Remove the spaces around every value."""
+    return "".join(f"{m[1]}={m[2].strip()}\n" if (m := ASSIGNMENT.match(line)) else f"{line}\n"
+                   for line in text.splitlines())
+
+
 def render(template: str, root: Path, existing: str = "") -> str:
-    known = {m[1] for line in existing.splitlines() if (m := ASSIGNMENT.match(line))}
+    existing = tidy(existing)
+    known = read(existing)
     lines = []
     for line in template.splitlines():
         match = ASSIGNMENT.match(line)

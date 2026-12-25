@@ -31,7 +31,7 @@ def evidence_pack(alert: Alert, history: dict | None = None) -> dict:
             "risk_percentile": round(
                 alert.risk_score if alert.model_risk is None else alert.model_risk, 6),
             "calibrated_probability": round(alert.model_score, 6),
-        },
+        } if alert.model_score is not None else None,
         # Include the observed values: analysts and regulators need the reason, not only the score.
         "rules": [
             {"typology": hit.typology, "why": hit.description, "evidence": hit.evidence}

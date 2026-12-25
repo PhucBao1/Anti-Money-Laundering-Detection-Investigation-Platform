@@ -10,7 +10,7 @@ import os
 from functools import lru_cache
 
 # Hop ceiling for request-path queries: Cypher builds every path before filtering, and 12 hops
-# times out. pipelines/graph/find_rings.py covers longer rings as a batch job.
+# times out. pipelines/graph/scan_rings.py covers longer rings as a batch job.
 MAX_HOPS = 10
 WINDOW_DAYS = 7
 MAX_PATHS = 50

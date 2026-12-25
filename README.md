@@ -95,6 +95,12 @@ customer's accounts count as one:
 make parties PARTIES=data/HI-Medium_accounts.csv
 ```
 
+Search every transfer for money that came back to where it started, and open cases for the
+strangest 20 rings a day. `make transfers` first builds the history investigators look up:
+```bash
+make transfers && make rings
+```
+
 With streaming features (Flink) and the lakehouse, about 3 GB more:
 ```bash
 make up

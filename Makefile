@@ -1,4 +1,4 @@
-.PHONY: help env bootstrap dev-model parties lock up-core up up-dev up-batch up-monitor up-full down \
+.PHONY: help env bootstrap dev-model parties transfers rings lock up-core up up-dev up-batch up-monitor up-full down \
         down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
         test test-fast format lint clean
 
@@ -35,6 +35,8 @@ help:
 	@echo "make env         - create .env with random secrets (keeps existing values)"
 	@echo "make bootstrap   - fetch model + regulatory texts (SOURCE=dir or https url)"
 	@echo "make dev-model   - train a stand-in model when the real one is not available"
+	@echo "make transfers   - build the transfer history investigators read"
+	@echo "make rings       - find rings across every transfer and open cases"
 	@echo "make lock        - regenerate the pinned dependency sets"
 	@echo "make up-core     - transaction -> score -> case; the smallest useful set"
 	@echo "make up          - up-core plus Flink and the lakehouse"
@@ -70,6 +72,16 @@ dev-model:
 PARTIES ?= data/HI-Medium_accounts.csv
 parties:
 	$(COMPOSE) $(CORE) exec -T case-manager python -m case_manager.parties /dev/stdin < $(PARTIES)
+
+# The transfer history investigators read, from the gold parquet. Takes about 3 minutes.
+transfers:
+	python -m pipelines.jobs.build_transfers --source $(or $(GOLD),data/gold_parquet)
+
+# Search every transfer for money that came back, and open cases. PER_DAY caps the alerts a day.
+rings:
+	python -m pipelines.graph.scan_rings --transfers $(or $(GOLD),data/gold_parquet) \
+		--per-day $(or $(PER_DAY),20) --out data/rings.jsonl
+	$(COMPOSE) $(CORE) exec -T case-manager python -m case_manager.rings /dev/stdin < data/rings.jsonl
 
 lock:
 	tools/lock.sh
@@ -108,8 +120,7 @@ logs:
 	$(COMPOSE) $(CORE) logs -f
 
 # These run on the host, so they use the published ports from .env.
-RUN_WITH_ENV = set -a; . ./.env; set +a; \
-	export REDIS_HOST=localhost REDIS_PORT="$$REDIS_HOST_PORT";
+RUN_WITH_ENV = python3 tools/with_env.py
 
 # Block until every service is actually ready to serve, not merely started. Run this
 # after `make up` before a demo or the E2E tests, or they race the platform coming up.
@@ -133,7 +144,7 @@ e2e: smoke
 
 # Stops and restarts containers of this platform to prove no flagged transfer loses its case.
 e2e-outages: smoke
-	@$(RUN_WITH_ENV) E2E_OUTAGES=1 pytest tests/e2e/test_nothing_is_lost.py -v
+	@E2E_OUTAGES=1 $(RUN_WITH_ENV) pytest tests/e2e/test_nothing_is_lost.py -v
 
 # ------------------------------------------------------------------------------
 # Run the medallion on real rows, without the platform.

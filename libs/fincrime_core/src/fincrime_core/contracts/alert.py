@@ -1,4 +1,4 @@
-"""An alert: one transfer the scorer flagged, with the evidence behind the decision.
+"""An alert: one transfer worth a look, with the evidence that singled it out.
 
 Frozen once written. Alerts about the same customer are worked together as one Case.
 """
@@ -6,14 +6,17 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
 from fincrime_core.contracts.decision import DecisionEvent
 
 # Rules that describe the receiving account. Every other rule describes the sender.
-RECEIVER_TYPOLOGIES = {"GATHER"}
+# A ring's closing transfer arrives at the account the money first left.
+RECEIVER_TYPOLOGIES = {"GATHER", "CYCLE"}
+
+RING_RULE = "RING_SCAN"
 
 
 class RuleHitRecord(BaseModel):
@@ -31,13 +34,16 @@ class FeatureContribution(BaseModel):
     contribution: float
 
 
-def make_alert_id(transaction_id: str) -> str:
-    """Derived from the transaction, so a redelivered Kafka event maps to the same alert."""
-    return "alert_" + hashlib.sha1(transaction_id.encode("utf-8")).hexdigest()[:16]
+def make_alert_id(transaction_id: str, source: str = "scoring") -> str:
+    """Derived from the transaction, so a redelivered event maps to the same alert."""
+    key = transaction_id if source == "scoring" else f"{source}:{transaction_id}"
+    return "alert_" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
 
 
 class Alert(BaseModel):
     alert_id: str
+    # scoring: the live scorer. ring_scan: the nightly search over every transfer.
+    source: Literal["scoring", "ring_scan"] = "scoring"
     transaction_id: str
     # Set when the alert is stored.
     case_id: Optional[str] = None
@@ -48,8 +54,9 @@ class Alert(BaseModel):
     decision: str
     risk_score: float                    # queue order; blends model_risk and rule_score
     model_risk: Optional[float] = None   # percentile the decision was taken on
-    model_score: float
-    rule_score: float
+    # Absent when the model never scored the transfer.
+    model_score: Optional[float] = None
+    rule_score: Optional[float] = None
 
     # The transfer itself, in its original currency.
     event_time: Optional[datetime] = None
@@ -96,6 +103,38 @@ class Alert(BaseModel):
                 "recv_currency", "payment_format", "rule_hits", "top_features",
                 "feature_snapshot", "missing_features"}),
         )
+
+    @classmethod
+    def from_ring(cls, ring: dict, detected_at: datetime) -> "Alert":
+        """Build an alert about the account a ring starts and ends at, on its closing transfer."""
+        first, last = ring["amounts"][0], ring["amounts"][-1]
+        opened, closed = (datetime.fromisoformat(ring["times"][i]) for i in (0, -1))
+        return cls(
+            alert_id=make_alert_id(ring["transfers"][-1], "ring_scan"),
+            source="ring_scan",
+            transaction_id=ring["transfers"][-1],
+            sender_node=ring["accounts"][-2],
+            receiver_node=ring["accounts"][-1],
+            decision="REVIEW",
+            risk_score=ring["score"],
+            event_time=closed,
+            amount_paid=last,
+            pay_currency=ring["currencies"][-1],
+            decided_at=detected_at,
+            rule_hits=[RuleHitRecord(
+                rule_id=RING_RULE, typology="CYCLE", weight=ring["score"],
+                description=f"money returned to the account after {ring['hops']} transfers",
+                evidence={"hops": ring["hops"], "hours": ring["hours"], "banks": ring["banks"],
+                          "returned": ring["returned"], "sent": first,
+                          "sent_currency": ring["currencies"][0],
+                          "earlier_dealings": ring["earlier_dealings"]})],
+            ring={
+                "accounts": ring["accounts"], "amounts": ring["amounts"],
+                "currencies": ring["currencies"], "times": ring["times"],
+                "transfers": ring["transfers"], "hops": ring["hops"],
+                "opened": opened.isoformat(), "days": (closed - opened).days,
+                "closing_hop": f"{ring['accounts'][-2]} -> {ring['accounts'][-1]}",
+            })
 
     @property
     def subject_node(self) -> str:

@@ -108,6 +108,7 @@ def test_an_approval_does_not_open_a_case(monkeypatch):
     """
     monkeypatch.setattr("case_manager.consumer.store.add_alert",
                         lambda case: pytest.fail("an approval must not open a case"))
+    monkeypatch.setattr("case_manager.consumer.sampling.SEED", "")
     assert handle(audit_event(decision="APPROVE")) is False
 
 
