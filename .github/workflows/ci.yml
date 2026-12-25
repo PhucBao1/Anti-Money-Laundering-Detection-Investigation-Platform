@@ -116,10 +116,11 @@ jobs:
       - name: Install
         run: |
           pip install --upgrade pip
-          pip install apache-flink==1.19.1 pytest
+          pip install apache-flink==1.19.1 pytest "$(grep '^pydantic==' requirements/dev.lock)"
 
       - name: Flink SQL tests
-        run: pytest tests/unit/test_flink_sql.py -q
+        # The shared conftest needs the scoring service's libraries, which clash with Flink's.
+        run: pytest tests/unit/test_flink_sql.py -q --noconftest
 
   llm-eval:
     name: LLM eval (narrative + RAG golden sets)
