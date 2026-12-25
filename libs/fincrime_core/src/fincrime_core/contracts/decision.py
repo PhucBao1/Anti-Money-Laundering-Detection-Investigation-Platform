@@ -41,6 +41,8 @@ class DecisionEvent(BaseModel):
     risk_score: float                    # queue order; blends model_risk and rule_score
     scores: DecisionScores
     rule_hits: list[dict] = Field(default_factory=list)
+    # Which rule set was in force. 0 is the built-in one; absent in events from before versions.
+    rules_version: Optional[int] = None
     top_features: list[dict] = Field(default_factory=list)
     feature_snapshot: dict = Field(default_factory=dict)
     # Inputs that could not be read. Their values were zeros, which otherwise look exactly

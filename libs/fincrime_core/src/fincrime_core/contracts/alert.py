@@ -20,7 +20,7 @@ RING_RULE = "RING_SCAN"
 
 
 class RuleHitRecord(BaseModel):
-    """One rule that fired, and the evidence that fired it. Mirrors rules_engine.RuleHit."""
+    """One rule that fired, and the evidence that fired it. Mirrors rules.RuleHit."""
     rule_id: str
     typology: str
     weight: float
@@ -71,6 +71,7 @@ class Alert(BaseModel):
     missing_features: list[str] = Field(default_factory=list)
 
     rule_hits: list[RuleHitRecord] = Field(default_factory=list)
+    rules_version: Optional[int] = None
     top_features: list[FeatureContribution] = Field(default_factory=list)
     feature_snapshot: dict = Field(default_factory=dict)
 
@@ -100,7 +101,7 @@ class Alert(BaseModel):
             **decision.model_dump(include={
                 "transaction_id", "sender_node", "receiver_node", "decision", "risk_score",
                 "event_time", "amount_paid", "pay_currency", "amount_received",
-                "recv_currency", "payment_format", "rule_hits", "top_features",
+                "recv_currency", "payment_format", "rule_hits", "rules_version", "top_features",
                 "feature_snapshot", "missing_features"}),
         )
 

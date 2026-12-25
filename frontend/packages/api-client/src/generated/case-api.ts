@@ -585,6 +585,170 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rules
+         * @description Return every version of the rules, newest first.
+         */
+        get: operations["list_rules_api_v1_rules_get"];
+        put?: never;
+        /**
+         * Draft Rules
+         * @description Start a new version from an existing one.
+         */
+        post: operations["draft_rules_api_v1_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Rules
+         * @description Return one version, the one it came from, and its simulation.
+         */
+        get: operations["get_rules_api_v1_rules__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Rules
+         * @description Change numbers, relative to the version this one is based on.
+         */
+        post: operations["edit_rules_api_v1_rules__version__edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simulate Rules
+         * @description Replay past transfers under this version and the one in force. Takes a few seconds.
+         */
+        post: operations["simulate_rules_api_v1_rules__version__simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Rules
+         * @description Ask for approval. The version must have been simulated against the rules in force.
+         */
+        post: operations["submit_rules_api_v1_rules__version__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Rules
+         * @description Put the version in force. Refused for anyone who worked on it.
+         */
+        post: operations["approve_rules_api_v1_rules__version__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Rules
+         * @description Send the version back to its authors.
+         */
+        post: operations["return_rules_api_v1_rules__version__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{version}:discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Rules
+         * @description Drop a draft.
+         */
+        post: operations["discard_rules_api_v1_rules__version__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -919,6 +1083,62 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** Compared */
+        Compared: {
+            /** Current */
+            current: number;
+            /** Proposed */
+            proposed: number;
+        };
+        /** ComparedChains */
+        ComparedChains: {
+            /** Current */
+            current: number;
+            /** Proposed */
+            proposed: number;
+            /** Total */
+            total: number;
+            /** Lost */
+            lost: number;
+            /** Gained */
+            gained: number;
+        };
+        /** ComparedDay */
+        ComparedDay: {
+            /** Current */
+            current: number;
+            /** Proposed */
+            proposed: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
+        /** ComparedRule */
+        ComparedRule: {
+            /** Current */
+            current: number;
+            /** Proposed */
+            proposed: number;
+            /** Rule Id */
+            rule_id: string;
+        };
+        /** ComparedTypology */
+        ComparedTypology: {
+            /** Current */
+            current: number;
+            /** Proposed */
+            proposed: number;
+            /** Total */
+            total: number;
+            /** Lost */
+            lost: number;
+            /** Gained */
+            gained: number;
+            /** Typology */
+            typology: string;
+        };
         /** Conclusion */
         Conclusion: {
             /** Version */
@@ -935,6 +1155,29 @@ export interface components {
              * @default false
              */
             crime_signs: boolean;
+        };
+        /** Condition */
+        Condition: {
+            /** Field */
+            field: string;
+            /**
+             * Compare
+             * @enum {string}
+             */
+            compare: ">=" | ">" | "==";
+            /** Value */
+            value: number;
+            /** Threshold */
+            threshold?: string | null;
+        };
+        /** Edits */
+        Edits: {
+            /** Alert At */
+            alert_at?: number | null;
+            /** Rules */
+            rules?: {
+                [key: string]: components["schemas"]["RuleEdit"];
+            };
         };
         /** Evidence */
         Evidence: {
@@ -965,6 +1208,8 @@ export interface components {
             payment_format: string | null;
             /** Rule Hits */
             rule_hits: components["schemas"]["RuleHitRecord"][];
+            /** Rules Version */
+            rules_version: number | null;
             ring: components["schemas"]["Ring"] | null;
             /** Feature Snapshot */
             feature_snapshot: {
@@ -1140,9 +1385,45 @@ export interface components {
             /** Currencies */
             currencies?: string[] | null;
         };
+        /** Rule */
+        Rule: {
+            /** Rule Id */
+            rule_id: string;
+            /** Typology */
+            typology: string;
+            /** Weight */
+            weight: number;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Conditions */
+            conditions: components["schemas"]["Condition"][];
+            /** Description */
+            description: string;
+            /** Basis */
+            basis?: string | null;
+            /** Unless */
+            unless?: string | null;
+        };
+        /**
+         * RuleEdit
+         * @description What a manager may change in one rule.
+         */
+        RuleEdit: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Weight */
+            weight?: number | null;
+            /** Thresholds */
+            thresholds?: {
+                [key: string]: number;
+            };
+        };
         /**
          * RuleHitRecord
-         * @description One rule that fired, and the evidence that fired it. Mirrors rules_engine.RuleHit.
+         * @description One rule that fired, and the evidence that fired it. Mirrors rules.RuleHit.
          */
         RuleHitRecord: {
             /** Rule Id */
@@ -1157,6 +1438,117 @@ export interface components {
             evidence?: {
                 [key: string]: unknown;
             };
+        };
+        /** RuleSet */
+        RuleSet: {
+            /** Alert At */
+            alert_at: number;
+            /** Rules */
+            rules: components["schemas"]["Rule"][];
+        };
+        /** RulesChange */
+        RulesChange: {
+            /** Revision */
+            revision: number;
+        };
+        /** RulesDraft */
+        RulesDraft: {
+            /** Based On */
+            based_on: number;
+        };
+        /** RulesEdit */
+        RulesEdit: {
+            /** Revision */
+            revision: number;
+            edits: components["schemas"]["Edits"];
+        };
+        /** RulesReason */
+        RulesReason: {
+            /** Revision */
+            revision: number;
+            /** Reason */
+            reason: string;
+        };
+        /** RulesSummary */
+        RulesSummary: {
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "simulated" | "pending" | "active" | "retired" | "discarded";
+            /** Revision */
+            revision: number;
+            /** Based On */
+            based_on: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Return Reason */
+            return_reason: string | null;
+            /** Created By */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Simulated Against */
+            simulated_against: number | null;
+            /** Submitted By */
+            submitted_by: string | null;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Approved By */
+            approved_by: string | null;
+            /** Activated At */
+            activated_at: string | null;
+            /** Retired At */
+            retired_at: string | null;
+        };
+        /** RulesVersion */
+        RulesVersion: {
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "simulated" | "pending" | "active" | "retired" | "discarded";
+            /** Revision */
+            revision: number;
+            /** Based On */
+            based_on: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Return Reason */
+            return_reason: string | null;
+            /** Created By */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Simulated Against */
+            simulated_against: number | null;
+            /** Submitted By */
+            submitted_by: string | null;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Approved By */
+            approved_by: string | null;
+            /** Activated At */
+            activated_at: string | null;
+            /** Retired At */
+            retired_at: string | null;
+            /** Active Version */
+            active_version: number;
+            /** Worked On */
+            worked_on: boolean;
+            rules: components["schemas"]["RuleSet"];
+            base_rules: components["schemas"]["RuleSet"];
+            simulation: components["schemas"]["Simulation"] | null;
         };
         /** Scores */
         Scores: {
@@ -1187,6 +1579,23 @@ export interface components {
             count: number;
             /** Cases */
             cases: components["schemas"]["CaseSummary"][];
+        };
+        /** Simulation */
+        Simulation: {
+            /** Transfers */
+            transfers: number;
+            /** Days */
+            days: number;
+            alerts: components["schemas"]["Compared"];
+            senders: components["schemas"]["Compared"];
+            laundering: components["schemas"]["Compared"];
+            /** By Day */
+            by_day: components["schemas"]["ComparedDay"][];
+            /** By Rule */
+            by_rule: components["schemas"]["ComparedRule"][];
+            chains: components["schemas"]["ComparedChains"];
+            /** By Typology */
+            by_typology: components["schemas"]["ComparedTypology"][];
         };
         /** Snooze */
         Snooze: {
@@ -2869,6 +3278,543 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rules_api_v1_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    draft_rules_api_v1_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rules_api_v1_rules__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesVersion"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_rules_api_v1_rules__version__edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simulate_rules_api_v1_rules__version__simulate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_rules_api_v1_rules__version__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesReason"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_rules_api_v1_rules__version__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_rules_api_v1_rules__version__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesReason"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_rules_api_v1_rules__version__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSummary"];
                 };
             };
             /** @description Forbidden */

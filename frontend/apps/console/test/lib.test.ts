@@ -1,9 +1,10 @@
-import type { Evidence } from "@fincrime/api-client";
+import type { Evidence, RuleSet } from "@fincrime/api-client";
 import { describe, expect, it } from "vitest";
 
 import { evidenceTransfers } from "../src/lib/evidence";
 import { layoutFlow, MAX_ROWS, OTHER_BANKS, type FlowTransfer } from "../src/lib/flow";
 import { fromLocalInput, maskAccount, money, timeLeft, toLocalInput } from "../src/lib/format";
+import { changes, editsFrom } from "../src/lib/rules";
 import { problemText, reasonLines, reasonText } from "../src/lib/text";
 
 const transfer = (id: number, from: string, to: string, hour = id, flagged = false): FlowTransfer => ({
@@ -79,4 +80,18 @@ describe("text", () => {
     expect(timeLeft("2026-12-24T23:30:00Z", now)).toBe("Quá hạn 30 phút");
     expect(Date.parse(fromLocalInput(toLocalInput("2026-12-25T05:00:00Z")))).toBe(Date.parse("2026-12-25T05:00:00Z"));
   });
+});
+
+it("sends back the numbers on the rules form and says what changed", () => {
+  const rules: RuleSet = { alert_at: 0.8, rules: [{ rule_id: "NEW_ACCOUNT_LARGE", typology: "STRUCTURING", weight: 0.2, enabled: true, description: "",
+    conditions: [{ field: "src_outdeg", compare: "==", value: 0 }, { field: "amount_paid", compare: ">", value: 100000, threshold: "threshold" }] }] };
+  const form = new FormData();
+  for (const [name, value] of [["alert_at", "0.5"], ["NEW_ACCOUNT_LARGE.weight", "0.2"], ["NEW_ACCOUNT_LARGE.amount_paid", "50000"]]) form.set(name!, value!);
+  expect(editsFrom(form, rules)).toEqual({ alert_at: 0.5, rules: { NEW_ACCOUNT_LARGE: { enabled: false, weight: 0.2, thresholds: { amount_paid: 50000 } } } });
+
+  const next = structuredClone(rules);
+  next.rules[0]!.enabled = false;
+  next.rules[0]!.conditions[1]!.value = 50000;
+  expect(changes(rules, next)).toEqual([
+    "Tài khoản mới chuyển khoản lớn: tắt", "Tài khoản mới chuyển khoản lớn, số tiền giao dịch: 100.000 → 50.000"]);
 });

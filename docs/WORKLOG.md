@@ -4,6 +4,34 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Luật có phiên bản và chạy thử
+
+**Đã làm** (US-2.6, 2.8)
+- Luật chuyển từ code sang cấu hình có kiểu (`fincrime_core/rules`). Bản ban đầu cho kết quả trùng từng số với code cũ trên 295.579 giao dịch, trong đó 255.225 có luật khớp.
+- Vòng đời: nháp, đã chạy thử, chờ duyệt, đang bật, đã tắt. Bản đã gửi duyệt không sửa được, database cũng chặn. Ai từng sửa bản nào thì không duyệt được bản đó.
+- Duyệt xong, dịch vụ chấm điểm tự nạp trong khoảng 15 giây. Redis hỏng thì giữ bản cuối. Mỗi quyết định và cảnh báo ghi số bản luật.
+- `make rule-history` dựng lịch sử để chạy thử: 31,9 triệu giao dịch, đủ 2.756 chuỗi rửa tiền. Một lần chạy thử mất 10–20 giây.
+- Thêm tài khoản demo `binh.manager` để có người duyệt thứ hai.
+
+**Quyết định**
+- Trên giao diện chỉ đổi được ngưỡng, điểm và bật/tắt. Luật đọc trường nào và nói gì vẫn nằm trong code, nên không ai chèn được biểu thức tự do.
+- Chưa chạy thử với đúng bản đang bật thì không gửi và không duyệt được.
+- Mỗi luật ghi khoản gần nhất ở Điều 28 để gợi ý cho phần IV.1 của báo cáo. Số khoản lấy từ một bản tóm tắt của luật gốc 2022, **chưa đối chiếu nguyên văn và chưa xem sửa đổi 23/2026/QH16**.
+
+**Phát hiện**
+- **Bộ luật hiện tại gần như vô dụng trên HI-Medium.** Nó gắn cờ 2,89 triệu giao dịch (khoảng 180 nghìn mỗi ngày trong 16 ngày chính), đều từ **14 tài khoản**, và bắt được **0/2.756** chuỗi rửa tiền.
+- Hạ điểm cần xem từ 0,8 xuống 0,2 thì bắt 159 chuỗi, nhưng số tài khoản bị gắn cờ tăng lên 511.410.
+- Lý do: các chuỗi rải ra nhiều ngày. Trong cửa sổ 1 giờ, không tài khoản nào trong chuỗi chuyển cho quá 4 người hay nhận từ quá 8 người. Muốn khá hơn phải nhìn cửa sổ dài hơn, không phải chỉnh ngưỡng.
+- Giao dịch đầu tiên sau khi khởi động mất gần 2 giây vì phải dựng phần giải thích. Giờ dựng sẵn lúc kiểm tra sẵn sàng.
+
+**Kiểm tra**
+- `make e2e`: 8 đạt, gồm một lượt đổi ngưỡng, bị chặn tự duyệt, người khác duyệt, giao dịch sau chấm theo bản mới, rồi quay lại bản cũ.
+- Bản chạy thử bằng SQL cho đúng kết quả của bộ chấm thật trên 600 giao dịch sinh ngẫu nhiên.
+- Playwright 7/7.
+
+**Cần bạn quyết**
+- Có tắt cảnh báo cho 14 tài khoản trung tâm, và thêm luật theo cửa sổ nhiều ngày không. Mình chưa đổi ngưỡng nào.
+
 ## 2026-12-25 · Giao diện điều tra (`frontend/`)
 
 **Đã làm** (US-1.7, 2.9)

@@ -59,6 +59,7 @@ async def fraud_decision(
         "risk_score":     result["risk_score"],
         "top_features":   result["top_features"],
         "rule_hits":      result["rule_hits"],
+        "rules_version":  result["rules_version"],
         "latency_ms":     round(latency_ms, 2),
         "scores":         result["scores"],
         "missing_features": result["missing_features"],

@@ -64,7 +64,7 @@ def ensemble(monkeypatch):
 
     monkeypatch.setattr(module, "get_bundle", lambda: bundle)
     monkeypatch.setattr(module, "model_features", lambda tx, fb: dict(features))
-    monkeypatch.setattr(module, "evaluate_rules", lambda tx, f, v: (0.0, []))
+    monkeypatch.setattr(module, "evaluate_rules", lambda *_: (0.0, []))
     return module, bundle
 
 

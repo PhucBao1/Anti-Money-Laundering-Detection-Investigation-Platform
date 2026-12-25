@@ -76,6 +76,8 @@ services:
     <<: *case-manager
     volumes:
       - ../../data/transfers:/transfers:ro
+      # Built by `make rule-history`. Without it, rules can be read but not simulated.
+      - ../../data/rule_history:/rule_history:ro
     ports:
       - "127.0.0.1:${CASES_PORT:-8003}:8002"
     environment:
@@ -83,6 +85,9 @@ services:
       OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8180}/realms/fincrime
       OIDC_JWKS_URL: http://keycloak:8080/realms/fincrime/protocol/openid-connect/certs
       OIDC_AUDIENCE: case-api
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      RULE_HISTORY_PATH: /rule_history/history.parquet
 
   case-consumer:
     <<: *case-manager
