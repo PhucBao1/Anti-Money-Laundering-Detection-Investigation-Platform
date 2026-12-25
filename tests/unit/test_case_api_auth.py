@@ -194,3 +194,29 @@ def test_a_database_outage_asks_the_caller_to_retry(client, monkeypatch):
     response = client.get(QUEUE, headers=bearer(token("investigator")))
     assert response.status_code == 503 and "Retry-After" in response.headers
     assert "cases-db" not in response.text
+
+
+def test_showing_an_account_number_is_recorded(client):
+    response = client.post("/api/v1/accounts/20_ABC:reveal?case_id=case_1",
+                           headers=bearer(token("investigator")))
+    assert response.status_code == 204
+    (who, _, fields), = client.app.state.recorded
+    assert who == "lan.investigator" and "20_ABC" in str(fields)
+
+
+@pytest.mark.parametrize("role,status", [("detection_manager", 200), ("investigator", 403)])
+def test_only_a_manager_lists_the_investigators(client, monkeypatch, role, status):
+    monkeypatch.setattr(api.staff, "investigators", lambda: ["lan.investigator"])
+    assert client.get("/api/v1/staff/investigators",
+                      headers=bearer(token(role))).status_code == status
+
+
+def test_a_refusal_carries_a_code_the_console_can_translate(client, monkeypatch):
+    def refuse(*_):
+        raise api.workflow.Refused("changed", code="stale")
+
+    monkeypatch.setattr(api.workflow, "submit", refuse)
+    answer = client.post("/api/v1/cases/case_1:submit", headers=bearer(token("investigator")),
+                         json={"version": 1, "summary": "x"}).json()
+    assert (answer["code"], answer["words"]) == ("stale", [])
+    assert client.get(QUEUE, headers=bearer("nope")).json()["code"] == "sign_in"

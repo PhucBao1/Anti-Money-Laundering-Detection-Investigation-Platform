@@ -27,9 +27,14 @@ WORKABLE = (S.IN_REVIEW, S.WAITING_INFO, S.DRAFTING)
 
 
 class Refused(Exception):
-    """The action is not allowed. `status` is the HTTP status that says why."""
+    """The action is not allowed. `status` is the HTTP status, `code` what the console translates."""
 
     status = 409
+
+    def __init__(self, message: str, code: str = "refused", words: list[str] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.words = words or []
 
 
 class NotFound(Refused):
@@ -54,16 +59,18 @@ class _Change:
 
     def require_status(self, *allowed: S) -> None:
         if self.case.status not in allowed:
-            raise Refused(f"cannot {self.action} a case that is {self.case.status.value}")
+            raise Refused(f"cannot {self.action} a case that is {self.case.status.value}",
+                          code="wrong_step")
 
     def require_role(self, *roles: Role) -> None:
         if not self.user.has(*roles):
-            raise Forbidden("your role does not allow this")
+            raise Forbidden("your role does not allow this", code="role")
 
     def require_assignee(self) -> None:
         self.require_role(Role.INVESTIGATOR)
         if self.case.assignee_id != self.user.id:
-            raise Forbidden(f"this case is worked by {self.case.assignee or 'nobody yet'}")
+            raise Forbidden(f"this case is worked by {self.case.assignee or 'nobody yet'}",
+                            code="not_yours")
 
     def require_no_part_in_it(self) -> None:
         """Someone who concluded or drafted the case may not approve it, even after a handover."""
@@ -71,7 +78,7 @@ class _Change:
             "SELECT 1 FROM audit_events WHERE case_id = %s AND actor_id = %s AND result = 'done'"
             " AND action IN ('conclude', 'submit') LIMIT 1", (self.case.case_id, self.user.id))
         if self.cur.fetchone() or self.user.id == self.case.drafter_id:
-            raise Forbidden("the person who prepared a case cannot approve it")
+            raise Forbidden("the person who prepared a case cannot approve it", code="own_work")
 
     def set(self, **columns) -> None:
         # Column names are literals in this module; values are parameters.
@@ -100,10 +107,10 @@ def _change(case_id: str, version: int | None, user: User, action: str, dsn: str
             cur.execute("SELECT * FROM cases WHERE case_id = %s FOR UPDATE", (case_id,))
             row = cur.fetchone()
             if row is None:
-                raise NotFound(f"no case {case_id}")
+                raise NotFound(f"no case {case_id}", code="not_found")
             if version is not None and version != row["version"]:
                 raise Refused(f"the case changed since you opened it (version {row['version']}, "
-                              f"you had {version}); reload and look again")
+                              f"you had {version}); reload and look again", code="stale")
             change = _Change(cur, user, action, row)
             before = change.case.status
             yield change
@@ -124,7 +131,7 @@ def _now() -> datetime:
 
 def _required(text: str, what: str) -> str:
     if not text or not text.strip():
-        raise Invalid(f"{what} is required")
+        raise Invalid(f"{what} is required", code="missing_text")
     return text.strip()
 
 
@@ -162,7 +169,8 @@ def assign(case_id: str, version: int, username: str, user: User, dsn: str = Non
         change.cur.execute("SELECT user_id, roles FROM staff WHERE username = %s", (username,))
         staff = change.cur.fetchone()
         if staff is None or Role.INVESTIGATOR.value not in staff["roles"]:
-            raise Invalid(f"{username} is not an investigator who has signed in")
+            raise Invalid(f"{username} is not an investigator who has signed in",
+                          code="unknown_investigator")
         status = S.IN_REVIEW if change.case.status is S.NEW else change.case.status
         change.set(assignee_id=staff["user_id"], assignee=username, status=status.value)
         change.detail["assignee"] = username
@@ -187,7 +195,8 @@ def assess(case_id: str, version: int, leaning: str, reason: str, user: User,
             (case_id, user.id, user.username, leaning, reason,
              change.row["score_display"] == "immediate"))
         if change.cur.rowcount == 0:
-            raise Refused("you already recorded your assessment of this case")
+            raise Refused("you already recorded your assessment of this case",
+                          code="already_assessed")
         change.detail["leaning"] = leaning
     return Case(**change.row)
 
@@ -206,7 +215,7 @@ def conclude(case_id: str, version: int, conclusion: str, reason: str, crime_sig
         change.cur.execute("SELECT 1 FROM assessments WHERE case_id = %s AND user_id = %s",
                            (case_id, user.id))
         if change.cur.fetchone() is None:
-            raise Refused("record your own assessment before the conclusion")
+            raise Refused("record your own assessment before the conclusion", code="assess_first")
         change.detail.update(conclusion=conclusion, crime_signs=crime_signs)
         if conclusion in CLOSING:
             change.set(status=S.CLOSED.value, outcome=CLOSING[conclusion].value,
@@ -311,11 +320,12 @@ def wake_snoozed(dsn: str = None) -> int:
 
 def _check_until(until: datetime, case: Case, what: str) -> None:
     if until.tzinfo is None:
-        raise Invalid("the time needs a time zone")
+        raise Invalid("the time needs a time zone", code="bad_date")
     if until <= _now():
-        raise Invalid(f"cannot {what} until a time in the past")
+        raise Invalid(f"cannot {what} until a time in the past", code="date_in_the_past")
     if until > case.due_at:
-        raise Invalid(f"cannot {what} past the deadline, {case.due_at.isoformat()}")
+        raise Invalid(f"cannot {what} past the deadline, {case.due_at.isoformat()}",
+                      code="after_deadline")
 
 
 def ask_branch(case_id: str, version: int, recipient: str, question: str, due_at: datetime,
@@ -329,7 +339,8 @@ def ask_branch(case_id: str, version: int, recipient: str, question: str, due_at
         # The recipient field travels too, so it is checked as well.
         leaks = tipping_off.violations(f"{question}\n{recipient}")
         if leaks:
-            raise Invalid(f"this wording could reveal the case: {', '.join(leaks)}")
+            raise Invalid(f"this wording could reveal the case: {', '.join(leaks)}",
+                          code="reveals_case", words=leaks)
         _check_until(due_at, change.case, "wait")
         request_id = f"req_{secrets.token_hex(8)}"
         change.cur.execute(
@@ -354,7 +365,7 @@ def record_answer(case_id: str, request_id: str, answer: str, user: User, dsn: s
             " AND case_id = %s AND answered_at IS NULL RETURNING *", (answer, request_id, case_id))
         row = change.cur.fetchone()
         if row is None:
-            raise Refused("no such request, or it is already answered")
+            raise Refused("no such request, or it is already answered", code="already_answered")
         request = dict(row)
         change.cur.execute("SELECT 1 FROM information_requests WHERE case_id = %s"
                            " AND answered_at IS NULL LIMIT 1", (case_id,))

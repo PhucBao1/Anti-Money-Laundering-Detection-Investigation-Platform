@@ -57,6 +57,7 @@ overall system architecture:
   │    ├── feature_materializer/  /* nightly Feast/Redis materialization */
   │    ├── case_manager/          /* investigation API, LangGraph multi-agent, RAG QA, eval */
   │    └── schema_registry/
+  ├── frontend/                    /* Next.js investigation console, browser tests */
   ├── ml/
   │    ├── aml/                   /* LightGBM + GraphSAGE training, calibration */
   │    ├── gates/                 /* blend and promotion gates */
@@ -88,6 +89,8 @@ The smallest useful set, about 2.5 GB: a transfer is scored and opens a case.
 make up-core
 make e2e
 ```
+Then open http://localhost:3100 and sign in as `lan.investigator` (the other demo users are in
+`platform/infra/keycloak/fincrime-realm.json`) with `DEMO_USER_PASSWORD` from `.env`.
 
 Alerts are grouped into one case per customer. Load the bank's customer file so that all of a
 customer's accounts count as one:

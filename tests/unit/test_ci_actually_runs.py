@@ -78,7 +78,8 @@ def test_the_images_are_built():
             compose = yaml.safe_load(
                 (repo / "platform" / "compose" / f"docker-compose.{name}.yml").read_text())
             built |= {Path(spec["build"]["dockerfile"]).parent.name
-                      for spec in compose["services"].values() if "build" in spec}
+                      for spec in compose["services"].values()
+                      if "dockerfile" in spec.get("build", {})}
     assert {path.parent.name for path in repo.glob("services/*/Dockerfile")} <= built
 
 

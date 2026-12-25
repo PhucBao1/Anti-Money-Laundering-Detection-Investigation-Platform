@@ -112,3 +112,6 @@ crash.*.log
 **/*.auto.tfvars
 !**/*.tfvars.example
 # .terraform.lock.hcl IS committed — it pins provider hashes so applies are reproducible.
+
+# lib/ above means Python build output.
+!/frontend/**/lib/

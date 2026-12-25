@@ -4,6 +4,29 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Giao diện điều tra (`frontend/`)
+
+**Đã làm** (US-1.7, 2.9)
+- App `console` ở cổng 3100: trang chủ theo vai, hàng đợi, chi tiết vụ việc, phê duyệt, khách hàng, tài khoản, dòng tiền toàn màn hình. Có trong `make up-core`.
+- Cột phải của vụ việc luôn chỉ nêu một việc: ghi nhận định, kết luận, lập báo cáo, ký hoặc trả lại, ghi mã xác nhận.
+- Số tài khoản được che. Bấm "hiện" mới thấy đủ, và lần xem đó vào nhật ký.
+- API trả thêm mã lỗi để giao diện viết câu tiếng Việt; client TypeScript sinh từ OpenAPI, CI báo khi lệch.
+
+**Quyết định**
+- Token chỉ nằm ở máy chủ Next.js và trong cookie HttpOnly đã mã hóa. Script trong trang không đọc được.
+- Trong một vụ việc, vòng tiền tới 13 bước phải thấy trọn mà không cuộn. Trang mở rộng cuộn sẵn tới phần bị cảnh báo và ghim tên tài khoản.
+- Phím tắt chỉ di chuyển hoặc mở. Ô hỏi lại đặt con trỏ ở "Quay lại", nên bấm Enter hai lần không đóng nhầm vụ việc.
+
+**Phát hiện**
+- Header `Referrer-Policy: no-referrer` làm trình duyệt gửi Origin rỗng, nên nút đăng xuất bị chính bước kiểm Origin chặn. Đổi thành `same-origin`.
+
+**Kiểm tra**
+- `make console-e2e`: 6/6. Đi từ hàng đợi tới báo cáo đã gửi bằng bốn tài khoản, có một lần trả lại; hai người sửa cùng lúc; một lượt chỉ dùng bàn phím; vai lừa đảo bị chặn; axe không báo lỗi ở trang chủ, vụ việc, nhật ký.
+- Đã xem ảnh từng màn hình ở 1.280 px, sáng và tối.
+
+**Còn lại**
+- Chưa có người dùng thật nào thử.
+
 ## 2026-12-25 · Vòng tiền trên toàn bộ dữ liệu
 
 **Đã làm** (US-2.10)

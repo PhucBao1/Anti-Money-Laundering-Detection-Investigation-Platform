@@ -1,0 +1,14 @@
+{
+  "name": "@fincrime/config",
+  "version": "0.0.0",
+  "private": true,
+  "files": ["tsconfig.base.json", "tsconfig.next.json", "eslint.mjs"],
+  "exports": {
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./tsconfig.next.json": "./tsconfig.next.json",
+    "./eslint": "./eslint.mjs"
+  },
+  "dependencies": {
+    "eslint-config-next": "16.5.1"
+  }
+}

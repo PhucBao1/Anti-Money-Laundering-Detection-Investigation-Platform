@@ -30,7 +30,7 @@ def history(tmp_path, monkeypatch):
 def test_an_account_is_found_with_or_without_leading_zeros(history, node):
     found = lakehouse.account_history(node)
     assert (found["sent"], found["received"]) == (2, 2)
-    assert found["total_sent"] == pytest.approx(105.0)
+    assert found["sent_totals"] == {"Euro": 105.0}
     assert [t["transaction_id"] for t in found["transfers"]] == ["4", "2", "1"], "newest first"
 
 
