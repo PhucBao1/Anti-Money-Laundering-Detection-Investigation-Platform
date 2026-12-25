@@ -4,6 +4,24 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Vòng tiền trên toàn bộ dữ liệu
+
+**Đã làm** (US-2.10)
+- `make rings` quét mọi giao dịch, không chờ model gắn cờ, rồi mở vụ việc cho 20 vòng đáng ngờ nhất mỗi ngày.
+- Cảnh báo có thêm nguồn (`scoring`, `ring_scan`). Cảnh báo từ bản quét không có điểm model.
+- `make transfers` dựng kho giao dịch tại chỗ, nên tra lịch sử tài khoản không cần lakehouse.
+- `.env` được đọc như dữ liệu, không chạy như lệnh shell.
+
+**Phát hiện**
+- Ở mức 20 mỗi ngày: tìm được 205/367 vòng có đáp án, 47,2% cảnh báo trúng. Bảng đủ các mức ở `DESIGN_NOTES.md#ring-scan`.
+- Yếu ở vòng 2 bước: 13/104. Vòng từ 4 bước trở lên: 179/230.
+- Đo ở bản xếp hạng đầu tiên: chỉ 4 trong 196 vòng có đáp án là không có giao dịch nào bị model hoặc luật gắn cờ. Lợi ích chính là thấy **cả vòng** ngay, không phải thấy thêm nhiều vòng mới.
+- Một dòng gõ thừa dấu cách trong `.env` làm shell in khóa API ra log trên máy. Khóa không vào git. Nên thu hồi khóa đó.
+
+**Kiểm tra**
+- Nạp thật: 424 vòng thành 386 vụ việc. Chạy lại không tạo thêm cảnh báo.
+- Tra lịch sử một tài khoản: 0,3 giây.
+
 ## 2026-12-25 · Mở PR và lần chạy CI đầu tiên
 
 **Đã làm**
