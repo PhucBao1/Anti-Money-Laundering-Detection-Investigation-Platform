@@ -2,35 +2,21 @@
 
     make up-core && make e2e
 """
-from pathlib import Path
-
-import duckdb
 import pytest
 
+from tests.e2e import rule_history
 from tests.e2e.platform_client import (CASES_URL, SCORING_URL, call, decide, is_ready, sign_in,
                                        transfer, wait_for)
 
 pytestmark = pytest.mark.skipif(
     not is_ready(SCORING_URL, CASES_URL), reason="platform not up; run `make up-core`")
 
-HISTORY = Path("data/rule_history/history.parquet")
-
 
 @pytest.fixture(scope="module", autouse=True)
 def history():
-    """A few made-up transfers, where nobody has built the real history."""
-    if HISTORY.exists():
-        yield
-        return
-    duckdb.execute(f"""COPY (
-        SELECT DATE '2022-09-01' AS day, i AS sender, 1 AS src_outdeg, 0 AS self_loop,
-               1 AS same_currency, i AS distinct_receivers_1h, 0 AS distinct_senders_1h,
-               i AS tx_count_1h, 0.0 AS cross_bank_ratio_1h, 0.0 AS total_amount_1h,
-               5.0 AS amount_paid, i % 2 = 0 AS laundering,
-               CASE WHEN i % 2 = 0 THEN i END AS chain, 'STACK' AS typology
-          FROM range(50) t(i)) TO '{HISTORY}' (FORMAT parquet)""")
+    rule_history.add()
     yield
-    HISTORY.unlink()
+    rule_history.remove()
 
 
 def act(who: str, path: str, **body) -> dict:
