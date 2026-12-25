@@ -210,23 +210,24 @@ def _as_ring(sender: str, receiver: str, at: str, path: dict) -> dict:
     }
 
 
-def ring_summary(account: str) -> dict:
+def ring_summary(account: str, max_hops: int = 6, window_days: int = WINDOW_DAYS) -> dict:
     """Return the rings and chains through an account, with a plain-English summary."""
-    cycles = cycles_through(account, limit=5)
-    chains = layering_chains(account, limit=5)
+    cycles = cycles_through(account, max_hops, window_days, limit=5)
+    chains = layering_chains(account, max_hops=max_hops, window_days=window_days, limit=5)
 
     return {
         "account": account,
         "cycles": cycles,
         "layering_chains": chains,
-        "narrative": _narrate(account, cycles, chains),
+        "narrative": _narrate(account, cycles, chains, window_days),
     }
 
 
-def _narrate(account: str, cycles: list[dict], chains: list[dict]) -> str:
+def _narrate(account: str, cycles: list[dict], chains: list[dict],
+             window_days: int = WINDOW_DAYS) -> str:
     """Describe the best ring and the fastest chain, using only values from the graph."""
     if not cycles and not chains:
-        return f"{account} sits on no ring or layering chain within the last {WINDOW_DAYS} days."
+        return f"{account} sits on no ring or layering chain within {window_days} days."
 
     lines = []
     if cycles:

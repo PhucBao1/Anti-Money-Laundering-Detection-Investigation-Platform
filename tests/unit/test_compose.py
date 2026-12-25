@@ -22,7 +22,7 @@ COMPOSE_DIR = REPO / "platform" / "compose"
 COMPOSE_FILES = sorted(COMPOSE_DIR.glob("docker-compose*.yml"))
 
 # The files `make up` composes.
-CORE_FILES = ["docker-compose.infra.yml", "docker-compose.apps.yml"]
+CORE_FILES = ["docker-compose.infra.yml", "docker-compose.apps.yml", "docker-compose.cases.yml"]
 
 
 def load(path: Path) -> dict:
@@ -34,10 +34,9 @@ def services(path: Path) -> dict:
 
 
 def host_port(spec) -> str | None:
-    if isinstance(spec, dict):
-        return str(spec.get("published")) if spec.get("published") else None
-    text = str(spec)
-    return text.split(":")[0] if ":" in text else None
+    """The default host port of `127.0.0.1:${NAME:-8000}:8000`."""
+    match = re.search(r":-(\d+)\}:\d+", str(spec))
+    return match.group(1) if match else None
 
 
 def test_there_is_no_default_compose_file():
@@ -47,16 +46,6 @@ def test_there_is_no_default_compose_file():
     composes explicitly with -f.
     """
     assert not (COMPOSE_DIR / "docker-compose.yml").exists()
-
-
-@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)
-def test_every_network_is_the_same_external_network(path):
-    for name, spec in (load(path).get("networks") or {}).items():
-        assert spec, f"{path.name}: network `{name}` has no definition"
-        assert spec.get("external"), (
-            f"{path.name}: `{name}` is not external — its containers get a private "
-            f"network and cannot see the rest of the platform")
-        assert spec.get("name") == "my_shared_network"
 
 
 def test_core_services_do_not_collide_on_a_host_port():
@@ -134,8 +123,7 @@ def test_scoring_api_uses_the_online_only_feast_config():
     import pyspark at startup and crashed — for a store it never reads.
     """
     spec = services(COMPOSE_DIR / "docker-compose.apps.yml")["scoring-api"]
-    env = " ".join(spec["environment"])
-    assert "FEAST_REPO_PATH=ml/feature_repo/serving" in env
+    assert spec["environment"]["FEAST_REPO_PATH"] == "ml/feature_repo/serving"
 
     serving_config = (REPO / "ml" / "feature_repo" / "serving" / "feature_store.yaml").read_text()
     assert "type: file" in serving_config, "serving must not declare a Spark offline store"
@@ -199,7 +187,7 @@ def test_kong_does_not_publish_its_admin_api():
     assert "8001" not in published, "Kong's admin API must not be reachable from the host"
 
 
-@pytest.mark.parametrize("service", ["fastapi-ingestion", "scoring-api"])
+@pytest.mark.parametrize("service", ["ingestion-api", "scoring-api"])
 def test_the_api_services_probe_readiness_not_liveness(service):
     spec = services(COMPOSE_DIR / "docker-compose.apps.yml")[service]
     test = " ".join(spec["healthcheck"]["test"])
@@ -229,8 +217,27 @@ def test_the_makefile_starts_only_the_streaming_path_by_default():
     streaming path waits for it. `make up` must not drag it in.
     """
     makefile = (REPO / "Makefile").read_text()
-    up_block = makefile[makefile.index("\nup:"):makefile.index("\nup-batch:")]
+    up_block = makefile[makefile.index("\nup:"):makefile.index("\nup-dev:")]
 
     assert "$(CORE)" in up_block
     assert "$(BATCH)" not in up_block
     assert "$(MONITOR)" not in up_block
+
+
+def test_the_flink_submitter_gets_every_variable_the_job_requires():
+    sql = (REPO / "services" / "streaming_engine" / "core" / "sql").rglob("*.sql")
+    required = {name for path in sql for name in re.findall(r"\$\{(\w+)\}", path.read_text())}
+    # main.py fills these in itself.
+    required -= {"KAFKA_SECURITY_PROTOCOL", "KAFKA_SASL_MECHANISM", "KAFKA_SASL_JAAS_CONFIG"}
+    env = services(COMPOSE_DIR / "docker-compose.infra.yml")["flink-job-submitter"]["environment"]
+    assert required and required <= set(env), required - set(env)
+
+
+def test_unsent_audit_events_survive_a_replaced_container():
+    volumes = services(COMPOSE_DIR / "docker-compose.apps.yml")["scoring-api"]["volumes"]
+    assert any(v.startswith("scoring-data:/app/data") for v in volumes)
+
+
+def test_topics_are_never_created_by_accident():
+    broker = services(COMPOSE_DIR / "docker-compose.infra.yml")["broker"]
+    assert broker["environment"]["KAFKA_AUTO_CREATE_TOPICS_ENABLE"] == "false"

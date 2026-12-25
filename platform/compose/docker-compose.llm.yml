@@ -19,15 +19,14 @@
 #   development   Ollama, CPU, a 7B model quantised to 4 bits  ~5-10 tok/s
 #   production    vLLM, one GPU, the same model unquantised     ~500 tok/s, batched
 #
-# The interface is identical. `services/case_manager/src/llm.py` talks to `OPENAI_BASE_URL` and has
+# The interface is identical. `services/case_manager/src/llm.py` talks to `LLM_BASE_URL` and has
 # never heard of either.
 services:
 
   ollama:
     image: ollama/ollama:0.5.7
-    container_name: fraud-ollama
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ollama-models:/root/.ollama
     environment:
@@ -58,7 +57,6 @@ services:
   # inside the request path, and the LLM "times out" for twenty minutes for reasons nothing logs.
   ollama-pull:
     image: ollama/ollama:0.5.7
-    container_name: fraud-ollama-pull
     depends_on:
       ollama:
         condition: service_healthy
@@ -82,5 +80,4 @@ volumes:
 
 networks:
   data-network:
-    external: true
-    name: my_shared_network
+    name: fincrime-platform

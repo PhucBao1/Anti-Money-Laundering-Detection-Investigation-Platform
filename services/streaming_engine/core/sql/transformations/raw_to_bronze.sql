@@ -3,7 +3,7 @@
 --
 -- src_node/dst_node are deliberately absent: they are derived (bank || '_' || account)
 -- and silver recomputes them. Bronze stores what came off the wire, and nothing else.
-INSERT INTO bronze_transactions
+INSERT INTO lakehouse.bronze.raw_transactions
 SELECT
     transaction_id,
     event_time,

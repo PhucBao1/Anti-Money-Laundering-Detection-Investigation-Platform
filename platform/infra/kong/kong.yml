@@ -25,7 +25,6 @@ services:
       - name: decide-route
         paths:
           - /api/v1/decide
-          - /api/v1/explain
         methods:
           - POST
     plugins:

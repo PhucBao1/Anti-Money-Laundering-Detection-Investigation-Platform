@@ -15,10 +15,10 @@ offline_store:
         spark.sql.catalog.lakehouse.jdbc.user: ${ICEBERG_JDBC_USER}
         spark.sql.catalog.lakehouse.jdbc.password: ${ICEBERG_JDBC_PASSWORD}
         spark.sql.catalog.lakehouse.warehouse: s3a://warehouse/
-        spark.sql.catalog.lakehouse.s3.endpoint: http://minio:9000
+        spark.sql.catalog.lakehouse.s3.endpoint: http://object-store:8333
         spark.sql.catalog.lakehouse.s3.path-style-access: "true"
         spark.sql.defaultCatalog: lakehouse
-        spark.hadoop.fs.s3a.endpoint: http://minio:9000
+        spark.hadoop.fs.s3a.endpoint: http://object-store:8333
         spark.hadoop.fs.s3a.endpoint.region: us-east-1
         spark.hadoop.fs.s3a.access.key: ${AWS_ACCESS_KEY_ID}
         spark.hadoop.fs.s3a.secret.key: ${AWS_SECRET_ACCESS_KEY}
@@ -31,6 +31,6 @@ online_store:
     type: redis
     # Redis starts with `--requirepass`, so `feast materialize` without a password
     # fails with NOAUTH. Feast expands ${VAR} via os.path.expandvars.
-    connection_string: redis:6379,password=${REDIS_PASSWORD}
+    connection_string: fraud-redis:6379,password=${REDIS_PASSWORD}
 
 entity_key_serialization_version: 3

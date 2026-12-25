@@ -128,6 +128,7 @@ module "apps" {
   redis_ssl_port                 = module.data.redis_ssl_port
   kafka_bootstrap                = module.messaging.kafka_bootstrap
   app_insights_connection_string = module.foundation.app_insights_connection_string
+  oidc_issuer                    = var.oidc_issuer
   deploy_llm                     = var.deploy_llm
   deploy_llm_gpu                 = var.deploy_llm_gpu
   lake_storage_account_id        = module.data.lake_account_id

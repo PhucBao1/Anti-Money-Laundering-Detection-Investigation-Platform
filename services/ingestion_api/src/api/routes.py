@@ -1,4 +1,6 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Security
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from slowapi import Limiter
@@ -7,7 +9,7 @@ from starlette.requests import Request
 
 from libs.schemas.pydantic_models.transaction import TransactionRequest
 from services.ingestion_api.src.services.ingestion_service import process_transaction
-from services.ingestion_api.src.services.kafka_service import is_ready
+from services.ingestion_api.src.services.kafka_service import PublishError, is_ready
 from services.ingestion_api.src.core.config import settings
 from services.ingestion_api.src.core.metrics import REQUEST_COUNTER
 
@@ -17,7 +19,7 @@ api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 def verify_api_key(key: str = Security(api_key_header)):
-    if key != settings.API_KEY:
+    if not secrets.compare_digest((key or "").encode(), settings.API_KEY.encode()):
         raise HTTPException(status_code=403, detail="Invalid or missing API key")
     return key
 
@@ -30,11 +32,7 @@ async def health_check():
 
 @router.get("/ready")
 async def readiness_check():
-    """
-    Readiness: this pod can actually publish. A load balancer must not send
-    traffic here otherwise — the request would 202 and then silently vanish,
-    because publishing happens in a BackgroundTask after the response.
-    """
+    """Readiness: this pod has a producer to publish with."""
     if not is_ready():
         return JSONResponse(status_code=503, content={"status": "NOT_READY", "kafka": "down"})
     return {"status": "READY"}
@@ -45,14 +43,25 @@ async def readiness_check():
 async def ingest_transaction(
     request: Request,
     tx: TransactionRequest,
-    background_tasks: BackgroundTasks,
     _: str = Depends(verify_api_key),
 ):
+    """Accept one transaction. 202 means Kafka has stored it.
+
+    503 means it was not accepted. Send it again: the id is derived from the content, so a
+    repeat is not counted twice.
+    """
     REQUEST_COUNTER.inc()
-    
+
     tx = tx.with_derived_id()
 
-    background_tasks.add_task(process_transaction, tx)
+    try:
+        await process_transaction(tx)
+    except PublishError:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_accepted", "transaction_id": tx.transaction_id},
+            headers={"Retry-After": "5"},
+        )
 
     return JSONResponse(
         status_code=202,

@@ -25,6 +25,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from libs.schemas.pydantic_models.decision import DecisionEvent
+
 
 class CaseStatus(str, Enum):
     OPEN = "open"                      # created by the platform, nobody has looked
@@ -84,9 +86,22 @@ class Case(BaseModel):
     sender_node: str
     receiver_node: str
     decision: str                        # REVIEW or BLOCK; APPROVE never opens a case
-    risk_score: float
+    risk_score: float                    # queue order; blends model_risk and rule_score
+    model_risk: Optional[float] = None   # percentile the decision was taken on
     model_score: float
     rule_score: float
+
+    # The transfer itself, in its original currency.
+    event_time: Optional[datetime] = None
+    amount_paid: Optional[float] = None
+    pay_currency: Optional[str] = None
+    amount_received: Optional[float] = None
+    recv_currency: Optional[str] = None
+    payment_format: Optional[str] = None
+
+    # Inputs scored as zeros because a store was down. A low score with entries here is not
+    # evidence of a quiet account.
+    missing_features: list[str] = Field(default_factory=list)
 
     # The reasons. A case without them is a number with a case_id attached: an analyst
     # cannot work it, an LLM cannot narrate it without inventing, and a regulator asking
@@ -126,29 +141,23 @@ class Case(BaseModel):
 
     @classmethod
     def from_audit_event(cls, event: dict) -> "Case":
-        """
-        Build a case from the audit event the scoring service publishes.
+        """Build a case from the event the scoring service publishes.
 
-        Only REVIEW and BLOCK reach here — an APPROVE has nothing for a human to do, and
-        opening a case for every one of the 31.9M approvals would bury the 79 that matter.
-        (The approvals are still audited: `gold.fraud_audit` keeps all of them, which is
-        what makes an approval-that-was-actually-laundering replayable later.)
+        Raises pydantic.ValidationError when a field is missing: a default would show an
+        analyst a zero score that nobody computed.
         """
-        transaction_id = event["transaction_id"]
-        scores = event.get("scores", {})
+        decision = DecisionEvent.model_validate(event)
         return cls(
-            case_id=make_case_id(transaction_id),
-            transaction_id=transaction_id,
-            sender_node=event["sender_node"],
-            receiver_node=event["receiver_node"],
-            decision=event["decision"],
-            risk_score=float(event["risk_score"]),
-            model_score=float(scores.get("model_score", 0.0)),
-            rule_score=float(scores.get("rule_score", 0.0)),
-            rule_hits=[RuleHitRecord(**h) for h in event.get("rule_hits", [])],
-            top_features=[FeatureContribution(**f) for f in event.get("top_features", [])],
-            feature_snapshot=event.get("feature_snapshot", {}),
-            decided_at=event["timestamp"],
+            case_id=make_case_id(decision.transaction_id),
+            decided_at=decision.timestamp,
+            model_risk=decision.scores.model_risk,
+            model_score=decision.scores.model_score,
+            rule_score=decision.scores.rule_score,
+            **decision.model_dump(include={
+                "transaction_id", "sender_node", "receiver_node", "decision", "risk_score",
+                "event_time", "amount_paid", "pay_currency", "amount_received",
+                "recv_currency", "payment_format", "rule_hits", "top_features",
+                "feature_snapshot", "missing_features"}),
         )
 
     def summary(self) -> str:

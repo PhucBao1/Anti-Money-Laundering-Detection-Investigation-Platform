@@ -32,9 +32,9 @@ x-airflow-common:
     &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: CeleryExecutor
     AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
-    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@postgres/airflow
-    AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@airflow-db/airflow
+    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:${AIRFLOW_DB_PASSWORD}@airflow-db/airflow
+    AIRFLOW__CELERY__BROKER_URL: redis://:@airflow-redis:6379/0
     AIRFLOW__CORE__FERNET_KEY: ''
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -49,28 +49,41 @@ x-airflow-common:
     #__PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-apache-airflow-providers-apache-spark}
     # The following line can be used to set a custom config file, stored in the local config folder
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
-    
-    
-    AIRFLOW__CELERY__BROKER_TRANSPORT_OPTIONS:
-      socket_keepalive:true
+    AIRFLOW__CELERY__BROKER_TRANSPORT_OPTIONS: '{"socket_keepalive": true}'
+
+    # Read by pipelines/airflow/dags/platform_env.py. Task containers are started by the host's
+    # Docker daemon, so bind mounts need the checkout's path on the host.
+    PLATFORM_HOST_ROOT: ${PLATFORM_HOST_ROOT:?set PLATFORM_HOST_ROOT in .env}
+    PLATFORM_NETWORK: fincrime-platform
+    DLQ_DIR: /opt/airflow/dlq
+    # Defined by docker-compose.apps.yml. Compose prefixes it with the project name.
+    FEAST_REGISTRY_VOLUME: ${COMPOSE_PROJECT_NAME}_feast-registry
+    AVRO_SCHEMA_PATH: /opt/airflow/avro/transaction_v2.avsc
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog}
+    CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?set CATALOG_DB_PASSWORD in .env}
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
   volumes:
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/dags:/opt/airflow/dags
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/logs:/opt/airflow/logs
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/plugins:/opt/airflow/plugins
+    - ingestion-data:/opt/airflow/dlq
+    - ../../libs/schemas/avro:/opt/airflow/avro:ro
     - /var/run/docker.sock:/var/run/docker.sock
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
-    redis:
+    airflow-redis:
       condition: service_healthy
-    postgres:
+    airflow-db:
       condition: service_healthy
   networks:
     - data-network
 
 services:
-  postgres:
+  airflow-db:
     image: postgres:13
     environment:
       POSTGRES_USER: airflow
@@ -87,7 +100,7 @@ services:
     networks:
     - data-network
 
-  redis:
+  airflow-redis:
     # Redis is limited to 7.2-bookworm due to licencing change
     # https://redis.io/blog/redis-adopts-dual-source-available-licensing/
     image: redis:7.2-bookworm
@@ -107,7 +120,7 @@ services:
     <<: *airflow-common
     command: api-server
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${AIRFLOW_PORT:-8085}:8080"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
       interval: 30s
@@ -306,7 +319,7 @@ services:
     profiles:
       - flower
     ports:
-      - "5555:5555"
+      - "127.0.0.1:${FLOWER_PORT:-5555}:5555"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:5555/"]
       interval: 30s
@@ -320,9 +333,9 @@ services:
         condition: service_completed_successfully
 
 volumes:
-  postgres-db-volume:
+  # Defined by docker-compose.apps.yml in the same project.
+  ingestion-data:
 
 networks:
   data-network:
-    external: true
-    name: my_shared_network
+    name: fincrime-platform

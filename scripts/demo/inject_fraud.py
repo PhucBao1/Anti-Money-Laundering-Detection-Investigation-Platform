@@ -96,8 +96,8 @@ def show(label: str, tx: dict, result: dict) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Golden Path fraud demo")
-    p.add_argument("--url", default="http://localhost:8002")
-    p.add_argument("--api-key", default="fraud-detection-secret-key")
+    p.add_argument("--url", default=f"http://localhost:{os.getenv('SCORING_PORT', '8002')}")
+    p.add_argument("--api-key", default=os.getenv("API_KEY"))
     args = p.parse_args()
 
     print("seeding a money-mule's state into Redis (via the real materializer sink)...")

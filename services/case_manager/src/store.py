@@ -10,6 +10,7 @@ import logging
 import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 import psycopg2
 import psycopg2.extras
@@ -18,62 +19,14 @@ from libs.schemas.pydantic_models.case import Case, CaseOutcome, CaseStatus
 
 logger = logging.getLogger(__name__)
 
-DSN = os.getenv(
-    "CASES_DSN",
-    "postgresql://admin:password@localhost:5432/fraud_cases")
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS cases (
-    case_id           TEXT PRIMARY KEY,
-    transaction_id    TEXT NOT NULL UNIQUE,
-
-    sender_node       TEXT NOT NULL,
-    receiver_node     TEXT NOT NULL,
-    decision          TEXT NOT NULL,
-    risk_score        DOUBLE PRECISION NOT NULL,
-    model_score       DOUBLE PRECISION NOT NULL,
-    rule_score        DOUBLE PRECISION NOT NULL,
-
-    -- jsonb, not columns: the feature set changes with every retrain (15 -> 27 already
-    -- happened), and a schema migration per model version is not a price worth paying
-    -- for a record nothing joins on.
-    rule_hits         JSONB NOT NULL DEFAULT '[]',
-    top_features      JSONB NOT NULL DEFAULT '[]',
-    feature_snapshot  JSONB NOT NULL DEFAULT '{}',
-
-    -- Both attached by the consumer AFTER the decision (graph enrichment, then the agent's
-    -- write-up) — nullable because neither is load-bearing. A case is complete with just the
-    -- score, the rules, and this row; ring and llm_triage are what an analyst gets IN ADDITION.
-    ring              JSONB,
-    llm_triage        JSONB,
-
-    decided_at        TIMESTAMPTZ NOT NULL,
-
-    status            TEXT NOT NULL DEFAULT 'open',
-    assignee          TEXT,
-    outcome           TEXT,
-    outcome_notes     TEXT,
-
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    closed_at         TIMESTAMPTZ
-);
-
--- The analyst queue: open cases, worst first. This is the one query that runs constantly.
-CREATE INDEX IF NOT EXISTS cases_queue
-    ON cases (status, risk_score DESC) WHERE status <> 'closed';
-
--- The training label lookup: "every case an analyst has closed with a verdict".
-CREATE INDEX IF NOT EXISTS cases_labelled
-    ON cases (outcome, closed_at) WHERE outcome IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS cases_sender ON cases (sender_node);
-"""
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+# Serialises migrations when the API and the consumer start together.
+_MIGRATION_LOCK = 7_240_001
 
 
 @contextmanager
 def connect(dsn: str = None):
-    conn = psycopg2.connect(dsn or DSN)
+    conn = psycopg2.connect(dsn or os.environ["CASES_DSN"])
     try:
         yield conn
         conn.commit()
@@ -85,8 +38,19 @@ def connect(dsn: str = None):
 
 
 def init_schema(dsn: str = None) -> None:
+    """Apply every migration that has not run yet, in file order."""
     with connect(dsn) as conn, conn.cursor() as cur:
-        cur.execute(SCHEMA)
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (_MIGRATION_LOCK,))
+        cur.execute("CREATE TABLE IF NOT EXISTS schema_migrations ("
+                    " name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+        cur.execute("SELECT name FROM schema_migrations")
+        applied = {row[0] for row in cur.fetchall()}
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            if path.name in applied:
+                continue
+            cur.execute(path.read_text())
+            cur.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
+            logger.info("applied migration %s", path.name)
     logger.info("cases schema ready")
 
 
@@ -100,14 +64,19 @@ def upsert(case: Case, dsn: str = None) -> bool:
             """
             INSERT INTO cases (
                 case_id, transaction_id, sender_node, receiver_node, decision,
-                risk_score, model_score, rule_score,
+                risk_score, model_risk, model_score, rule_score,
+                event_time, amount_paid, pay_currency, amount_received, recv_currency,
+                payment_format, missing_features,
                 rule_hits, top_features, feature_snapshot, ring, llm_triage,
                 decided_at, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (case_id) DO NOTHING
             """,
             (case.case_id, case.transaction_id, case.sender_node, case.receiver_node,
-             case.decision, case.risk_score, case.model_score, case.rule_score,
+             case.decision, case.risk_score, case.model_risk, case.model_score, case.rule_score,
+             case.event_time, case.amount_paid, case.pay_currency, case.amount_received,
+             case.recv_currency, case.payment_format, json.dumps(case.missing_features),
              json.dumps([h.model_dump() for h in case.rule_hits]),
              json.dumps([f.model_dump() for f in case.top_features]),
              json.dumps(case.feature_snapshot),

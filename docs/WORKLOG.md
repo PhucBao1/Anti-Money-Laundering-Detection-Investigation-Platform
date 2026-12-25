@@ -4,6 +4,40 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Đêm, bước 1: nền chạy được
+
+**Đã làm**
+- Sửa B1, B2, B3, B7, B8, B9, B11, B12, B13. Mỗi lỗi có test.
+- Case API bắt buộc đăng nhập Keycloak; tên người đóng vụ việc lấy từ token, không nhận từ người gọi.
+- `make env` sinh mật khẩu ngẫu nhiên; bỏ mọi API key và mật khẩu mặc định trong code.
+- Compose viết lại: mạng riêng, cổng đổi được và chỉ mở cho máy này, thêm case-manager và Keycloak. MinIO không còn image nên thay bằng SeaweedFS.
+- CI: cài từ file khóa, có job chạy thật từ clone tới vụ việc.
+
+**Quyết định**
+- Tên dự án compose là `fincrime`, không dùng `fraud`, vì trên máy còn cụm cũ tên đó kèm dữ liệu.
+- Chấm điểm đọc model từ file theo mặc định (`MODEL_SOURCE=file`), nên không cần MLflow để chạy.
+
+**Phát hiện nhờ chạy thật, đã sửa**
+- Flink ghi mật khẩu Postgres và khóa S3 vào metadata của bảng Iceberg. Chuyển sang khai catalog riêng.
+- Cột `decided_at` trong `gold.fraud_audit` luôn trống.
+- Cổng nhận giao dịch treo hơn 60 giây khi Kafka tắt; giờ trả 503 trong 20 giây.
+- Máy mới clone không chấm điểm được vì thiếu registry của Feast.
+- Case API trả lỗi 500 trần khi database đang khởi động lại; giờ trả 503.
+
+**Kiểm tra**
+- Clone sạch, model thay thế: `make up-core`, `make e2e` 7/7 đạt.
+- `make e2e-outages`: tắt Kafka, tắt database, giết dịch vụ chấm điểm và consumer giữa chừng, 5/5 đạt hai lượt liên tiếp. Mỗi giao dịch bị gắn cờ có đúng một vụ việc.
+- `make up` có Flink: 12 giao dịch gửi vào làm đổi điểm của giao dịch sau; bronze có đủ 12 dòng.
+- Terraform: `fmt` và `validate` đạt. Chưa `plan`, chưa triển khai.
+
+**Còn lại**
+- Chưa chạy thật: Airflow, Spark thrift, nhóm monitor, Neo4j, LLM.
+- CI mới chỉ thử từng lệnh trên máy, chưa chạy trên GitHub.
+- PyIceberg không đọc được bảng Flink ghi kiểu upsert. Case-manager không vướng vì đọc `account_edges` do Spark ghi.
+- Dọn comment ở các thư mục ngoài `case_manager`.
+
+---
+
 ## 2026-12-25 · Đưa 6 ý từ tài liệu thiết kế khác vào kế hoạch
 
 **Đã làm**

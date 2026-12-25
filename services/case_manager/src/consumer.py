@@ -1,7 +1,8 @@
 """Consume scoring audit events and open a case for each REVIEW or BLOCK decision.
 
 Delivery is at least once: the case id is derived from the transaction id and the insert ignores
-duplicates. Each offset is committed after its event has been handled.
+duplicates. An offset is committed only once its event is stored or dead-lettered, and a failed
+event is read again before anything after it, so no later commit can skip over it.
 """
 from __future__ import annotations
 
@@ -9,8 +10,12 @@ import json
 import logging
 import os
 import signal
+import time
+from datetime import datetime, timezone
 
-from confluent_kafka import Consumer, KafkaError
+import psycopg2
+from confluent_kafka import Consumer, KafkaError, Producer, TopicPartition
+from pydantic import ValidationError
 
 from libs.schemas.pydantic_models.case import Case
 from services.case_manager.src import store
@@ -25,6 +30,13 @@ logger = logging.getLogger(__name__)
 KAFKA_BROKERS = os.environ.get("KAFKA_BROKERS", "broker:29092")
 AUDIT_TOPIC = os.environ.get("AUDIT_TOPIC", "fraud.decisions.audit")
 
+DLQ_TOPIC = os.environ.get("AUDIT_DLQ_TOPIC", "fraud.decisions.audit.dlq")
+
+# Unexpected errors are retried this often before the event is dead-lettered. A database outage
+# is not counted: it says nothing about the event, so it is retried until it ends.
+MAX_ATTEMPTS = 5
+MAX_BACKOFF_S = 30.0
+
 # Approvals are audited elsewhere and never open a case.
 CASE_WORTHY = {"REVIEW", "BLOCK"}
 
@@ -36,13 +48,18 @@ CONSUMER_CONFIG = {
     "enable.auto.commit": False,
 }
 
+PRODUCER_CONFIG = {"bootstrap.servers": KAFKA_BROKERS, "acks": "all",
+                   "message.timeout.ms": 15000}
+
 if os.environ.get("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT") == "SASL_SSL":
-    CONSUMER_CONFIG.update({
+    _SASL = {
         "security.protocol": "SASL_SSL",
         "sasl.mechanism": "PLAIN",
         "sasl.username": "$ConnectionString",
         "sasl.password": os.environ["KAFKA_SASL_PASSWORD"],
-    })
+    }
+    CONSUMER_CONFIG.update(_SASL)
+    PRODUCER_CONFIG.update(_SASL)
 
 _running = True
 
@@ -65,7 +82,7 @@ def enrich_with_ring(event: dict) -> dict | None:
         return graph.closes_a_ring(
             sender=event["sender_node"],
             receiver=event["receiver_node"],
-            at=event["timestamp"])
+            at=event["event_time"])
     except Exception:
         logger.warning("ring check failed for %s; the case opens without it",
                        event.get("transaction_id"), exc_info=True)
@@ -117,6 +134,69 @@ def _investigate(case: Case) -> dict | None:
         return None
 
 
+def dead_letter(producer, msg, error: Exception) -> None:
+    """Move an event that cannot become a case aside, and wait until Kafka has it."""
+    failures = []
+    producer.produce(
+        DLQ_TOPIC, value=msg.value(), key=msg.key(),
+        headers={"error": f"{type(error).__name__}: {error}"[:1000],
+                 "source": f"{msg.topic()}/{msg.partition()}/{msg.offset()}",
+                 "failed_at": datetime.now(timezone.utc).isoformat()},
+        on_delivery=lambda err, _msg: failures.append(err) if err else None)
+    if producer.flush(20) or failures:
+        raise RuntimeError(f"dead-letter publish failed: {failures or 'timed out'}")
+
+
+class EventProcessor:
+    """Turn messages into cases without ever committing past one that was not dealt with."""
+
+    def __init__(self, consumer, producer, sleep=time.sleep):
+        self.consumer = consumer
+        self.producer = producer
+        self.sleep = sleep
+        self.opened = self.skipped = self.dead = 0
+        self._attempts: dict[tuple, int] = {}
+
+    def process(self, msg) -> None:
+        position = (msg.topic(), msg.partition(), msg.offset())
+        try:
+            try:
+                created = handle(json.loads(msg.value()))
+            except (ValueError, TypeError, KeyError, ValidationError) as exc:
+                self._bury(msg, exc)              # retrying cannot fix the content
+                created = None
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                raise
+            except Exception as exc:
+                if self._attempts.get(position, 0) + 1 < MAX_ATTEMPTS:
+                    raise
+                self._bury(msg, exc)
+                created = None
+        except Exception:
+            self._retry(msg, position)
+            return
+
+        self._attempts.pop(position, None)
+        self.consumer.commit(msg)
+        if created is not None:
+            self.opened += created
+            self.skipped += not created
+
+    def _bury(self, msg, error: Exception) -> None:
+        dead_letter(self.producer, msg, error)
+        self.dead += 1
+        logger.error("dead-lettered offset %s: %s", msg.offset(), error)
+
+    def _retry(self, msg, position: tuple) -> None:
+        """Rewind to this message, so the next poll returns it and not the one after."""
+        attempt = self._attempts[position] = self._attempts.get(position, 0) + 1
+        delay = min(2.0 ** (attempt - 1), MAX_BACKOFF_S)
+        logger.exception("offset %s failed (attempt %d), retrying in %.0fs",
+                         msg.offset(), attempt, delay)
+        self.consumer.seek(TopicPartition(*position))
+        self.sleep(delay)
+
+
 def main() -> None:
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
@@ -132,7 +212,7 @@ def main() -> None:
     consumer.subscribe([AUDIT_TOPIC])
     logger.info("case-manager consuming %s", AUDIT_TOPIC)
 
-    opened = skipped = 0
+    processor = EventProcessor(consumer, Producer(PRODUCER_CONFIG))
     try:
         while _running:
             msg = consumer.poll(1.0)
@@ -142,32 +222,11 @@ def main() -> None:
                 if msg.error().code() != KafkaError._PARTITION_EOF:
                     logger.error("kafka error: %s", msg.error())
                 continue
-
-            try:
-                event = json.loads(msg.value())
-            except (ValueError, TypeError):
-                # Malformed events must not block the queue. They stay on the audit topic.
-                logger.error("undecodable audit event at offset %s", msg.offset())
-                consumer.commit(msg)
-                continue
-
-            try:
-                if handle(event):
-                    opened += 1
-                else:
-                    skipped += 1
-            except Exception:
-                # Do not commit: this event has not been stored.
-                logger.exception("failed to open a case for %s",
-                                 event.get("transaction_id"))
-                continue
-
-            consumer.commit(msg)
-            if (opened + skipped) % 500 == 0:
-                logger.info("%d cases opened, %d approvals skipped", opened, skipped)
+            processor.process(msg)
     finally:
         consumer.close()
-        logger.info("stopped: %d cases opened, %d skipped", opened, skipped)
+        logger.info("stopped: %d cases opened, %d skipped, %d dead-lettered",
+                    processor.opened, processor.skipped, processor.dead)
 
 
 if __name__ == "__main__":

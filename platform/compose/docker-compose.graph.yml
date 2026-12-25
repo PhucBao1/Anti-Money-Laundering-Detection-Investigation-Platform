@@ -28,10 +28,9 @@ services:
 
   neo4j:
     image: neo4j:5.20-community
-    container_name: fraud-neo4j
     ports:
-      - "${NEO4J_HTTP_PORT:-7474}:7474"     # browser
-      - "${NEO4J_BOLT_PORT:-7687}:7687"     # driver
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"     # browser
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"     # driver
     environment:
       # No default. The last generic credential in this repo was `neo4j/neo4j`, which is also
       # the credential in every tutorial on the internet.
@@ -71,5 +70,4 @@ volumes:
 
 networks:
   data-network:
-    external: true
-    name: my_shared_network
+    name: fincrime-platform

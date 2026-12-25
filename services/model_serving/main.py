@@ -8,6 +8,7 @@ from prometheus_client import make_asgi_app
 from libs.observability.tracing import setup_tracing
 from services.model_serving.src.api.routes import router
 from services.model_serving.src.core.config import settings
+from services.model_serving.src.services import kafka_alert_service
 
 # /api/v1/decide runs on this pool (see routes.py's run_in_threadpool call) — anyio's default
 # cap is 40 concurrent threads, shared across every request the process is handling. A load test
@@ -22,6 +23,7 @@ THREADPOOL_CAPACITY = 200
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     anyio.to_thread.current_default_thread_limiter().total_tokens = THREADPOOL_CAPACITY
+    kafka_alert_service.start()
     yield
 
 

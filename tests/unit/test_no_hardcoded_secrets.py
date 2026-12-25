@@ -106,3 +106,12 @@ def test_the_template_ships_the_variable_names_but_no_values():
         assert not match.group(1).strip(), (
             f".env.example ships a value for {var}; a template with a working credential in "
             f"it is a credential in the repo")
+
+
+def test_services_have_no_built_in_credentials():
+    """A service that starts with a known key or password will run in production with it."""
+    repo = COMPOSE.parents[1]
+    offences = [f"{path.relative_to(repo)}" for folder in ("services", "libs", "ml", "pipelines", "tools")
+                for path in (repo / folder).rglob("*.py")
+                if re.search(r"admin:password@|fraud-detection-secret-key", path.read_text())]
+    assert not offences

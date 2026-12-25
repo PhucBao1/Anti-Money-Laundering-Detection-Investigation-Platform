@@ -1,11 +1,14 @@
+"""Publish transactions to Kafka, reporting success only once the broker has them."""
+import asyncio
 import logging
+import os
+import threading
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from contextlib import asynccontextmanager
-import os
 from confluent_kafka import SerializingProducer
 from confluent_kafka.serialization import StringSerializer
-from confluent_kafka.schema_registry import SchemaRegistryClient
+from confluent_kafka.schema_registry import Schema, SchemaRegistryClient
 from confluent_kafka.schema_registry.avro import AvroSerializer
 
 from services.ingestion_api.src.core.config import settings
@@ -19,6 +22,23 @@ logger = logging.getLogger(__name__)
 
 
 producer = None
+
+# For the whole publish. Above the producer's own message.timeout.ms, so its delivery report
+# normally arrives first.
+PUBLISH_TIMEOUT_S = 20.0
+
+_stop = threading.Event()
+
+
+class PublishError(RuntimeError):
+    """Kafka does not have the transaction. The caller must not report it as accepted."""
+
+
+def _serve_callbacks(source) -> None:
+    """Delivery reports only fire from poll(), and requests now wait for them."""
+    while not _stop.is_set():
+        source.poll(0.1)
+
 
 def is_ready() -> bool:
     """Readiness: can this pod actually publish? Distinct from liveness."""
@@ -37,10 +57,14 @@ async def lifespan(app):
 
         schema_registry_client = SchemaRegistryClient(
             {
-                "url": settings.SCHEMA_REGISTRY_URL
+                "url": settings.SCHEMA_REGISTRY_URL,
+                "timeout": 5,
             }
         )
-
+        # The serializer would do this on the first request, and hang if Kafka is down by then.
+        # The client caches the result.
+        schema_registry_client.register_schema(
+            f"{settings.KAFKA_TOPIC}-value", Schema(schema_str, "AVRO"))
 
         avro_serializer = AvroSerializer(
             schema_registry_client,
@@ -56,18 +80,10 @@ async def lifespan(app):
             "value.serializer": avro_serializer,
             "acks": "all",
             "linger.ms": 5,
-            # Default is 300000 (5 minutes) — a message librdkafka cannot deliver retries
-            # silently for that long before the on_delivery callback ever fires. Found live: an
-            # earlier producer misconfiguration took 5+ minutes to surface as a DLQ entry, which
-            # looked exactly like data silently vanishing. 15s is still generous for a transient
-            # broker hiccup, and turns a real misconfiguration into a fast, loud failure.
+            # The default is 5 minutes, during which a misconfigured broker looks like lost data.
             "message.timeout.ms": 15000,
-            # NOT compression.type=gzip (or any codec). Event Hubs' Kafka endpoint rejects any
-            # compressed batch that carries the Confluent Avro wire format with
-            # UNSUPPORTED_FOR_MESSAGE_FORMAT — confirmed with a real Avro producer run in-network
-            # against the live broker (uncompressed: delivered; gzip: rejected). enable.idempotence
-            # was the original (wrong) suspect — a follow-up run proved idempotent + uncompressed
-            # delivers fine, so compression alone is the actual constraint.
+            # No compression.type: Event Hubs rejects compressed Avro batches with
+            # UNSUPPORTED_FOR_MESSAGE_FORMAT.
             "client.id": "fraud-ingestion-api"
         }
         if settings.KAFKA_SECURITY_PROTOCOL == "SASL_SSL":
@@ -79,7 +95,8 @@ async def lifespan(app):
             })
 
         producer = SerializingProducer(producer_config)
-
+        _stop.clear()
+        threading.Thread(target=_serve_callbacks, args=(producer,), name="kafka-poll", daemon=True).start()
 
         KAFKA_STATUS_GAUGE.set(1)
         logger.info("🚀 Kafka Producer started!")
@@ -89,35 +106,13 @@ async def lifespan(app):
         logger.error(f"❌ Kafka init failed, refusing to start: {e}")
         raise
 
-    yield  # FastAPI app start
+    yield
 
-    # Shutdown
+    _stop.set()
     if producer:
         logger.info("⏳ Flushing Kafka buffer before shutdown...")
         producer.flush(10)
         logger.info("✅ Kafka producer shutdown safely!")
-
-def _make_delivery_callback(transaction: dict):
-    """
-    Bind the original transaction dict into the delivery callback.
-    confluent-kafka's on_delivery signature is fixed at (err, msg) — msg
-    only exposes the serialized Avro bytes, not the source dict — so the
-    only way to recover a DLQ-replayable payload is a per-call closure.
-    """
-    def _on_delivery(err, msg):
-        if err:
-            DLQ_ERROR_COUNTER.inc()
-            KAFKA_STATUS_GAUGE.set(0)
-
-            logger.error(f"Kafka delivery failed: {err}")
-
-            write_to_dlq(topic=msg.topic(), error=str(err), transaction=transaction)
-
-        else:
-            KAFKA_STATUS_GAUGE.set(1)
-
-    return _on_delivery
-
 
 def _to_avro(transaction: dict) -> dict:
     """
@@ -154,26 +149,50 @@ def _sender_node(transaction: dict) -> str:
     return f"{transaction['from_bank']}_{transaction['from_account']}"
 
 
-def publish_transaction(transaction: dict):
-    record = _to_avro(transaction)
+async def publish_transaction(transaction: dict) -> None:
+    """Produce one transaction and wait for the broker to acknowledge it.
 
-    try:
-        producer.produce(
+    Raises PublishError if it does not. The transaction is then in the dead-letter file too,
+    and a retry by the caller is safe because its id is derived from its content.
+    """
+    record = _to_avro(transaction)
+    loop = asyncio.get_running_loop()
+    delivered: asyncio.Future = loop.create_future()
+
+    def settle(err):
+        if not delivered.done():
+            delivered.set_result(err)
+
+    def on_delivery(err, _msg):
+        try:
+            loop.call_soon_threadsafe(settle, err)
+        except RuntimeError:          # the loop closed first; nobody is waiting any more
+            pass
+
+    async def produce_and_wait():
+        # In a thread, because the serializer may call the schema registry. Not Starlette's
+        # run_in_threadpool: that one finishes the call before a timeout can take effect.
+        await asyncio.to_thread(
+            producer.produce,
             topic=settings.KAFKA_TOPIC,
             key=_sender_node(record),
             value=record,
-            headers={
-                "trace_id": record["transaction_id"]
-            },
-            on_delivery=_make_delivery_callback(record)
+            headers={"trace_id": record["transaction_id"]},
+            on_delivery=on_delivery,
         )
-    except Exception as e:
-        # produce() itself can raise synchronously (e.g. BufferError when the
-        # local outbound queue is full, or a serialization error) — this path
-        # never reaches on_delivery, so it needs its own DLQ write.
-        DLQ_ERROR_COUNTER.inc()
-        logger.error(f"Kafka produce() failed synchronously: {e}")
-        write_to_dlq(topic=settings.KAFKA_TOPIC, error=str(e), transaction=record)
-        raise
+        return await delivered
 
-    producer.poll(0)
+    try:
+        error = await asyncio.wait_for(produce_and_wait(), PUBLISH_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        error = f"no delivery report within {PUBLISH_TIMEOUT_S:.0f}s"
+    except Exception as exc:          # full local queue, or a serialization error
+        error = exc
+
+    if error:
+        DLQ_ERROR_COUNTER.inc()
+        KAFKA_STATUS_GAUGE.set(0)
+        logger.error("publish failed for %s: %s", record["transaction_id"], error)
+        write_to_dlq(topic=settings.KAFKA_TOPIC, error=str(error), transaction=record)
+        raise PublishError(str(error))
+    KAFKA_STATUS_GAUGE.set(1)

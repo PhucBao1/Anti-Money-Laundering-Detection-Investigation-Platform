@@ -1,36 +1,36 @@
 # ==========================================
-# 1. CẤU HÌNH ICEBERG CATALOG (JDBC)
+# 1. Iceberg catalog (JDBC)
 # ==========================================
 spark.sql.extensions                               org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
 spark.sql.catalog.lakehouse                        org.apache.iceberg.spark.SparkCatalog
 spark.sql.catalog.lakehouse.type                   jdbc
-spark.sql.catalog.lakehouse.uri                    jdbc:postgresql://postgres-catalog:5432/iceberg_metadata?user=admin&password=password
+spark.sql.catalog.lakehouse.uri                    jdbc:postgresql://postgres-catalog:5432/iceberg_metadata
 spark.sql.catalog.lakehouse.warehouse              s3a://warehouse/
-spark.sql.catalog.lakehouse.jdbc.user              admin
-spark.sql.catalog.lakehouse.jdbc.password          password
+spark.sql.catalog.lakehouse.jdbc.user              ${ICEBERG_JDBC_USER}
+spark.sql.catalog.lakehouse.jdbc.password          ${ICEBERG_JDBC_PASSWORD}
 spark.sql.catalog.lakehouse.jdbc.schema-version    V1
 spark.sql.defaultCatalog                           lakehouse
 
 # ==========================================
-# 2. CẤU HÌNH MINIO (S3 STORAGE BACKEND)
+# 2. S3-compatible storage
 # ==========================================
-spark.hadoop.fs.s3a.endpoint                       http://minio:9000
-spark.hadoop.fs.s3a.access.key                     admin
-spark.hadoop.fs.s3a.secret.key                     password
+spark.hadoop.fs.s3a.endpoint                       http://object-store:8333
+spark.hadoop.fs.s3a.access.key                     ${AWS_ACCESS_KEY_ID}
+spark.hadoop.fs.s3a.secret.key                     ${AWS_SECRET_ACCESS_KEY}
 spark.hadoop.fs.s3a.path.style.access              true
 spark.hadoop.fs.s3a.impl                           org.apache.hadoop.fs.s3a.S3AFileSystem
 spark.hadoop.fs.s3a.connection.ssl.enabled         false 
 
 # ==========================================
-# 3. CẤU HÌNH HIVE METASTORE CHO THRIFT SERVER (POSTGRES)
+# 3. Hive metastore for the Thrift server
 # ==========================================
 spark.hadoop.javax.jdo.option.ConnectionURL        jdbc:postgresql://postgres-catalog:5432/iceberg_metadata
 spark.hadoop.javax.jdo.option.ConnectionDriverName org.postgresql.Driver
-spark.hadoop.javax.jdo.option.ConnectionUserName   admin 
-spark.hadoop.javax.jdo.option.ConnectionPassword   password
+spark.hadoop.javax.jdo.option.ConnectionUserName   ${ICEBERG_JDBC_USER}
+spark.hadoop.javax.jdo.option.ConnectionPassword   ${ICEBERG_JDBC_PASSWORD}
 
 # ==========================================
-# 4. FIX LỖI DERBY (ÉP TỰ ĐỘNG TẠO BẢNG HIVE VÀO POSTGRES)
+# 4. Create the Hive tables in Postgres instead of Derby
 # ==========================================
 spark.hadoop.datanucleus.schema.autoCreateAll                  true
 spark.hadoop.datanucleus.schema.autoCreateTables               true

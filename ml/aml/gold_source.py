@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import os
 
 import numpy as np
 import pandas as pd
 
+from libs.lakehouse.catalog import open_catalog
 from ml.aml import config as C
 from ml.aml.data import CANONICAL_ORDER, CATEGORICAL_SOURCES
 
@@ -15,26 +15,6 @@ RENAMES = {"event_time": "timestamp", "payment_format": "pay_format"}
 
 # Written by Spark for provenance, meaningless to the model.
 DROPPED = ["processed_at", "event_date"]
-
-
-def _catalog():
-    """
-    The same JDBC catalog Spark and Flink write. Defaults point at the published
-    container ports, so a laptop trainer reaches it without joining the compose network.
-    """
-    from pyiceberg.catalog.sql import SqlCatalog
-
-    return SqlCatalog("lakehouse", **{
-        "uri": os.getenv("ICEBERG_PY_URI",
-                         "postgresql+psycopg2://admin:password@localhost:5432/iceberg_metadata"),
-        "warehouse": os.getenv("ICEBERG_WAREHOUSE", "s3a://warehouse/"),
-        "s3.endpoint": os.getenv("S3_ENDPOINT_HOST", "http://localhost:9000"),
-        "s3.access-key-id": os.getenv("AWS_ACCESS_KEY_ID", "admin"),
-        "s3.secret-access-key": os.getenv("AWS_SECRET_ACCESS_KEY", "password"),
-        "s3.region": os.getenv("AWS_REGION", "us-east-1"),
-        "s3.connect-timeout": os.getenv("S3_CONNECT_TIMEOUT", "60"),
-        "s3.request-timeout": os.getenv("S3_REQUEST_TIMEOUT", "600"),
-    })
 
 
 def _before(end_time) -> str:
@@ -144,7 +124,7 @@ def load_gold(end_time=None, limit: int | None = None,
     downstream — the calibrator, the threshold, the reported precision — has to know
     that the class balance it is looking at is not the one production sees.
     """
-    table = _catalog().load_table(GOLD_TABLE)
+    table = open_catalog(request_timeout_seconds=600).load_table(GOLD_TABLE)
     scan = table.scan(row_filter=_before(end_time)) if end_time else table.scan()
     if limit is not None:
         scan = scan.limit(limit)

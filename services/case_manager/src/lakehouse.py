@@ -4,11 +4,12 @@ Reads full rows and may take a second, unlike the scoring path, which reads Redi
 """
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+
+from libs.lakehouse.catalog import open_catalog
 
 # Use `account_edges`, not `transaction_features`: it stores each transfer once per endpoint, so a
 # lookup filters on one column and Iceberg can prune files. An OR over src and dst cannot prune.
@@ -22,20 +23,7 @@ COLUMNS = ("transaction_id", "event_time", "node", "counterparty", "direction",
 
 @lru_cache(maxsize=1)
 def _table():
-    from pyiceberg.catalog.sql import SqlCatalog
-
-    catalog = SqlCatalog("lakehouse", **{
-        "uri": os.getenv("ICEBERG_PY_URI",
-                         "postgresql+psycopg2://admin:password@localhost:5432/iceberg_metadata"),
-        "warehouse": os.getenv("ICEBERG_WAREHOUSE", "s3a://warehouse/"),
-        "s3.endpoint": os.getenv("S3_ENDPOINT_HOST", "http://localhost:9000"),
-        "s3.access-key-id": os.getenv("AWS_ACCESS_KEY_ID", "admin"),
-        "s3.secret-access-key": os.getenv("AWS_SECRET_ACCESS_KEY", "password"),
-        "s3.region": os.getenv("AWS_REGION", "us-east-1"),
-        "s3.connect-timeout": "60",
-        "s3.request-timeout": "300",
-    })
-    return catalog.load_table(TABLE)
+    return open_catalog().load_table(TABLE)
 
 
 def _quote(node: str) -> str:

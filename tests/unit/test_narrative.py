@@ -14,11 +14,11 @@ and the check that every account it names was in that evidence (narrative.assert
 agent's control flow — retry, give-up, no-authority — is tested in test_agent.py; the guardrails
 in test_guardrails.py.
 """
-from datetime import datetime, timezone
 
 
 from libs.schemas.pydantic_models.case import Case
 from services.case_manager.src.narrative import assert_grounded, evidence_pack
+from tests.factories import decision_event
 
 SENDER = "0121523_80D1BD2F0"
 RECEIVER = "0134266_814167590"
@@ -26,23 +26,10 @@ STRANGER = "0999999_8DEADBEEF"          # never in any evidence
 
 
 def _case(**overrides) -> Case:
-    event = {
-        "transaction_id": "t-1",
-        "sender_node": SENDER,
-        "receiver_node": RECEIVER,
-        "decision": "REVIEW",
-        "risk_score": 0.9977,
-        "scores": {"model_score": 0.0902, "rule_score": 1.0},
-        "rule_hits": [
-            {"rule_id": "SCATTER_10", "typology": "SCATTER", "weight": 0.3,
-             "description": "paid 47 distinct counterparties in the last hour",
-             "evidence": {"distinct_receivers_1h": 47, "threshold": 10}},
-        ],
-        "top_features": [{"feature": "src_amt_cum", "contribution": 3.69}],
-        "feature_snapshot": {"src_outdeg": 1400.0},
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "event_type": "audit",
-    }
+    event = decision_event(
+        transaction_id="t-1", sender_node=SENDER, receiver_node=RECEIVER, risk_score=0.9977,
+        scores={"model_score": 0.0902},
+        top_features=[{"feature": "src_amt_cum", "contribution": 3.69}])
     case = Case.from_audit_event(event)
     for key, value in overrides.items():
         setattr(case, key, value)

@@ -1,23 +1,41 @@
 """Investigation API: the case queue, analyst verdicts, account history and money-flow graph.
 
-Closing a case records the analyst's verdict, which is the label for future training.
+Every route needs a Keycloak access token and an AML role. Closing a case records the caller's
+verdict, which is the label for future training.
 """
 from __future__ import annotations
 
+import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+import psycopg2
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from prometheus_client import make_asgi_app
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from libs.observability.tracing import setup_tracing
 from libs.schemas.pydantic_models.case import Case, CaseOutcome, CaseStatus
-from services.case_manager.src import lakehouse, qa, store
+from services.case_manager.src import auth, lakehouse, qa, store
+from services.case_manager.src.auth import AML_READERS, Role, User, require
 
-app = FastAPI(title="Investigation API",
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Fail at startup, not on the first request.
+    auth.get_verifier()
+    store.init_schema()
+    yield
+
+
+app = FastAPI(lifespan=lifespan,
+              title="Investigation API",
               description="Cases, account history, and the money-flow graph around them.")
-router = APIRouter(prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(require(*AML_READERS))])
 
 setup_tracing(app, service_name="fraud-case-manager")
 
@@ -26,9 +44,19 @@ metrics_app = make_asgi_app()
 app.mount("/metrics", metrics_app)
 
 
+@app.exception_handler(psycopg2.OperationalError)
+def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResponse:
+    """The database is restarting or unreachable, so the caller should retry."""
+    logger.warning("case store unavailable: %s", exc)
+    return JSONResponse({"detail": "case store unavailable"}, status_code=503,
+                        headers={"Retry-After": "5"})
+
+
 class CloseRequest(BaseModel):
+    # Rejects `analyst`, which callers used to send: the actor comes from the token.
+    model_config = ConfigDict(extra="forbid")
+
     outcome: CaseOutcome
-    analyst: str
     notes: Optional[str] = None
 
 
@@ -47,7 +75,8 @@ def ready():
         store.queue(limit=1)
         return {"status": "READY"}
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"case store unreachable: {exc}")
+        logger.warning("not ready: %s", exc)
+        raise HTTPException(status_code=503, detail="case store unreachable") from exc
 
 
 @router.get("/cases", response_model=list[Case])
@@ -70,12 +99,13 @@ def get_case(case_id: str):
 
 
 @router.post("/cases/{case_id}/close", response_model=Case)
-def close_case(case_id: str, request: CloseRequest):
+def close_case(case_id: str, request: CloseRequest,
+               user: User = Depends(require(Role.INVESTIGATOR))):
     """Record an analyst's verdict and close the case.
 
     A closed case cannot be changed: closing it again returns 409.
     """
-    case = store.close(case_id, request.outcome, request.analyst, request.notes)
+    case = store.close(case_id, request.outcome, user.username, request.notes)
     if case is None:
         existing = store.get(case_id)
         if existing is None:
@@ -88,7 +118,9 @@ def close_case(case_id: str, request: CloseRequest):
 
 
 @router.post("/cases/{case_id}/ask")
-def ask_case(case_id: str, request: AskRequest):
+def ask_case(case_id: str, request: AskRequest,
+             _: User = Depends(require(Role.INVESTIGATOR, Role.CONTROLLER,
+                                       Role.LEGAL_REPRESENTATIVE))):
     """Answer a question about one case, using only that case's evidence.
 
     Synchronous. Expect 30 seconds to 3 minutes when the model runs on CPU.
@@ -128,7 +160,7 @@ def account_rings(node: str,
     """
     from services.case_manager.src import graph
 
-    return graph.ring_summary(node)
+    return graph.ring_summary(node, max_hops=max_hops, window_days=window_days)
 
 
 @router.get("/accounts/{source}/path-to/{target}")
@@ -148,5 +180,4 @@ app.include_router(router)
 
 if __name__ == "__main__":
     import uvicorn
-    store.init_schema()
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8003")))
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8002")))

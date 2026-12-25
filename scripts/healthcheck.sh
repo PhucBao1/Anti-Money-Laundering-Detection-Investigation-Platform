@@ -4,11 +4,11 @@ set -euo pipefail
 
 TIMEOUT="${SMOKE_TIMEOUT:-120}"   # seconds to wait per endpoint
 
-# name -> readiness URL. The ports are the host mappings from
-# platform/compose/docker-compose.apps.yml.
+# name|readiness URL, on the ports published by compose.
 ENDPOINTS=(
-    "ingestion|http://localhost:8000/ready"
-    "scoring|http://localhost:8002/ready"
+    "ingestion|http://localhost:${INGESTION_PORT:-8000}/ready"
+    "scoring|http://localhost:${SCORING_PORT:-8002}/ready"
+    "cases|http://localhost:${CASES_PORT:-8003}/ready"
 )
 
 wait_ready() {

@@ -386,13 +386,13 @@ Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi 
 
 ### Giai đoạn 1. Sửa thứ đang hỏng, chưa dời gì
 
-- [ ] B1, B2, B3, B9: thêm `scores`, `event_time`, trường tiền gốc vào sự kiện; SHAP dùng đúng danh sách feature của model. Mỗi lỗi một test **lấy sự kiện do serving thật sự phát ra**, không tự viết.
-- [ ] B7: xác thực và phân quyền cho case API; danh tính lấy từ token.
-- [ ] B8: đường dẫn DAG lấy từ biến môi trường.
-- [ ] B11, B12: chỉ báo đã nhận sau khi sự kiện được lưu bền; consumer thử lại hoặc chuyển sang hàng chờ lỗi thay vì bỏ qua. Test bằng cách tắt Kafka và database giữa chừng.
-- [ ] B13: tách "không có lịch sử" khỏi "không đọc được"; ghi cờ thiếu dữ liệu vào quyết định và vụ việc. Đầu vào của model giữ nguyên để không lệch với lúc train.
-- [ ] Bỏ API key mặc định; sửa compose và `.env.example`; thay image MinIO.
-- [ ] CI build đủ mọi image; thêm job "clone mới → chạy → gửi một giao dịch → có case".
+- [x] B1, B2, B3, B9: thêm `scores`, `event_time`, trường tiền gốc vào sự kiện; SHAP dùng đúng danh sách feature của model. Mỗi lỗi một test **lấy sự kiện do serving thật sự phát ra**, không tự viết.
+- [x] B7: xác thực và phân quyền cho case API; danh tính lấy từ token.
+- [x] B8: đường dẫn DAG lấy từ biến môi trường.
+- [x] B11, B12: chỉ báo đã nhận sau khi sự kiện được lưu bền; consumer thử lại hoặc chuyển sang hàng chờ lỗi thay vì bỏ qua. Test bằng cách tắt Kafka và database giữa chừng.
+- [x] B13: tách "không có lịch sử" khỏi "không đọc được"; ghi cờ thiếu dữ liệu vào quyết định và vụ việc. Đầu vào của model giữ nguyên để không lệch với lúc train.
+- [x] Bỏ API key mặc định; sửa compose và `.env.example`; thay image MinIO.
+- [x] CI build đủ mọi image; thêm job "clone mới → chạy → gửi một giao dịch → có case".
 
 **Xong khi:** một giao dịch thử tạo ra case có điểm khác 0, đúng giờ giao dịch, có giải thích.
 

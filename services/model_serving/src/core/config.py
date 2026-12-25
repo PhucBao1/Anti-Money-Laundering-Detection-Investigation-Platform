@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -80,14 +81,16 @@ class Settings(BaseSettings):
     # KAFKA
     # =====================================================
 
-    # Set via env var API_KEY=<secret> in docker-compose / .env
-    API_KEY: str = "fraud-detection-secret-key"
+    # No default: a service without a key must not start.
+    API_KEY: str = Field(min_length=16)
 
     KAFKA_BOOTSTRAP_SERVERS: str = "broker:29092"
     KAFKA_SECURITY_PROTOCOL: str = "PLAINTEXT"
     KAFKA_SASL_PASSWORD: str = ""
 
     AUDIT_TOPIC: str = "fraud.decisions.audit"
+    # Must be on a persistent volume, or a replaced container loses unsent events.
+    AUDIT_OUTBOX_PATH: str = "data/audit_outbox.db"
 
     
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

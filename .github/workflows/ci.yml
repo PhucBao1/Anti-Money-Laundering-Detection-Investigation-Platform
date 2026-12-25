@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
           cache: pip
 
       - name: Install ruff
-        run: pip install ruff
+        run: pip install "$(grep '^ruff==' requirements/dev.lock)"
 
       # No `continue-on-error`. A lint failure is a build failure — the previous config
       # let 79 errors accumulate, including 18 undefined names (guaranteed NameError at
@@ -35,12 +35,29 @@ jobs:
   test:
     name: Tests (unit + chaos + integration)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: cases
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: fraud_cases
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cases -d fraud_cases"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CASES_DSN: postgresql://cases:ci-only@localhost:5433/fraud_cases
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
           cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - name: System dependencies
         run: |
@@ -50,9 +67,11 @@ jobs:
       - name: Install
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r tests/requirements.txt
-          pip install pytest pytest-cov
+          pip install -r requirements/dev.lock
+
+      # Tests that need a model skip without one, which would hide a broken scoring path.
+      - name: Stand-in model
+        run: make dev-model
 
       # The Flink SQL tests need a JVM and a full PyFlink planner: minutes per run, and
       # they exercise SQL this job does not change. They run in `flink` below, on the
@@ -94,10 +113,11 @@ jobs:
       - name: Install
         run: |
           pip install --upgrade pip
-          pip install apache-flink==1.19.1 pytest
+          pip install apache-flink==1.19.1 pytest "$(grep '^pydantic==' requirements/dev.lock)"
 
       - name: Flink SQL tests
-        run: pytest tests/unit/test_flink_sql.py -q
+        # The shared conftest needs the scoring service's libraries, which clash with Flink's.
+        run: pytest tests/unit/test_flink_sql.py -q --noconftest
 
   llm-eval:
     name: LLM eval (narrative + RAG golden sets)
@@ -127,8 +147,8 @@ jobs:
       - name: Install
         run: |
           pip install --upgrade pip
-          pip install -r services/case_manager/requirements.txt
-          pip install deepeval
+          pip install -r services/case_manager/requirements.lock
+          pip install "$(grep '^deepeval==' requirements/dev.lock)"
 
       - name: Narrative golden set (deterministic gate — tools/eval_gate.py)
         env:
@@ -149,13 +169,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [ingestion_api, model_serving, feature_materializer]
+        # The other four are built by the end-to-end job.
+        service: [streaming_engine, schema_registry]
     steps:
       - uses: actions/checkout@v4
-      # Verifies the Dockerfile is valid and every COPY path exists. The scoring image
-      # once shipped code older than the model it was serving; a build that never runs
-      # cannot tell you that.
       - name: Build ${{ matrix.service }}
         run: |
           docker build -f services/${{ matrix.service }}/Dockerfile \
             -t fraud-${{ matrix.service }}:ci-${{ github.sha }} .
+
+  end-to-end:
+    name: Clone, run, open a case, survive outages
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements/dev.lock
+
+      - name: Start the platform
+        run: |
+          make env dev-model
+          make up-core
+
+      - name: From a scored transfer to a closed case
+        run: make e2e
+
+      - name: Stop Kafka, the database and the services one at a time
+        run: make e2e-outages
+
+      - name: Logs
+        if: failure()
+        run: make ps; docker compose -p fincrime logs --tail 200

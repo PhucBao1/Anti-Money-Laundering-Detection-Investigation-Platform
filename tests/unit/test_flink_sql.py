@@ -213,6 +213,31 @@ def test_audit_insert_keeps_only_decisions(t_env):
     assert "decided_at" in select
 
 
+def test_the_audit_source_reads_the_time_the_scorer_writes(t_env, tmp_path):
+    """Every decision used to land with a NULL time: Flink cannot read "+00:00"."""
+    import json
+
+    from tests.factories import decision_event
+
+    (tmp_path / "events.json").write_text(json.dumps(
+        decision_event(timestamp="2026-12-25T01:02:03.456789+00:00")) + "\n")
+    ddl = load_sql("source/audit_source.sql")
+    columns = ddl[:ddl.index("WITH (")]
+    t_env.get_config().set("table.local-time-zone", "UTC")
+    t_env.execute_sql(columns + f"""WITH (
+        'connector' = 'filesystem', 'path' = '{tmp_path}', 'format' = 'json',
+        'json.timestamp-format.standard' = 'ISO-8601',
+        'json.ignore-parse-errors' = 'true')""")
+
+    select = load_sql("transformations/audit_to_iceberg.sql")
+    select = select[select.index("SELECT"):]
+    rows = list(t_env.execute_sql(
+        f"SELECT CAST(decided_at AS STRING), risk_score FROM ({select})").collect())
+    (decided_at, risk), = rows
+    # Flink 1.19 keeps the microseconds, 2.x stops at milliseconds.
+    assert decided_at.startswith("2026-12-25 01:02:03.456") and risk == 0.2227
+
+
 def test_the_audit_sink_upserts_rather_than_appends():
     """
     Kafka is at-least-once and Flink replays from its last checkpoint. An
@@ -379,32 +404,23 @@ def test_bronze_does_not_store_derived_columns():
     assert "dst_node" not in columns
 
 
-@pytest.mark.parametrize("sink", [
-    "sink/bronze_iceberg_sink.sql",
-    "sink/velocity_features_iceberg_sink.sql",
-    "sink/fraud_alerts_iceberg_sink.sql",
-    "sink/fraud_audit_iceberg_sink.sql",
+@pytest.mark.parametrize("sink,insert,table", [
+    ("bronze", "raw_to_bronze", "bronze.raw_transactions"),
+    ("velocity_features", "velocity_to_iceberg", "gold_serving.velocity_features"),
+    ("fraud_alerts", "alerts_to_iceberg", "gold.fraud_alerts"),
+    ("fraud_audit", "audit_to_iceberg", "gold.fraud_audit"),
 ])
-def test_iceberg_sinks_name_their_target_table(sink):
-    """
-    Flink's Iceberg connector reads `catalog-database` / `catalog-table`. It ignores
-    `database-name` / `table-name` SILENTLY and falls back to the Flink table's own
-    name, so the job wrote `default_database.bronze_transactions` while Spark read
-    `lakehouse.bronze.raw_transactions`. Two tables, no error, no data.
-    """
-    ddl = load_sql(sink)
-    assert "'catalog-database'" in ddl
-    assert "'catalog-table'" in ddl
-    assert "'database-name'" not in ddl
-    assert "'table-name'" not in ddl
+def test_iceberg_tables_live_in_the_shared_catalog(sink, insert, table):
+    assert (f"CREATE TABLE IF NOT EXISTS lakehouse.{table} ("
+            in load_sql(f"sink/{sink}_iceberg_sink.sql"))
+    assert f"INSERT INTO lakehouse.{table}\n" in load_sql(f"transformations/{insert}.sql")
 
 
-def test_iceberg_sinks_use_catalog_impl_for_jdbc():
-    # Flink's connector accepts only hive/hadoop/rest as `catalog-type`.
+def test_table_options_carry_no_credentials():
+    """Iceberg writes a table's WITH options into metadata files anyone with the bucket can read."""
     for path in (SQL_ROOT / "sink").glob("*iceberg*.sql"):
-        ddl = path.read_text()
-        assert "'catalog-type' = 'jdbc'" not in ddl, path.name
-        assert "org.apache.iceberg.jdbc.JdbcCatalog" in ddl, path.name
+        options = path.read_text().split("WITH (")[1]
+        assert "${" not in options and "jdbc" not in options and "s3." not in options, path.name
 
 
 def test_no_credential_is_hardcoded_in_the_sql():

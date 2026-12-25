@@ -1,23 +1,10 @@
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
-from docker.types import Mount
 from datetime import datetime, timedelta
+
 import os
 
-# --- CẤU HÌNH QUAN TRỌNG ---
-# DockerOperator chạy lệnh từ Docker Host, nên nó cần đường dẫn TUYỆT ĐỐI
-# của thư mục chứa DAGs trên máy tính thật (Host) của bạn.
-# Hãy thay đổi đường dẫn này cho đúng với máy của bạn.
-#
-# Trỏ vào pipelines/spark/ — Spark DUY NHẤT (medallion, JDBC catalog
-# "lakehouse"). spark_batch_legacy (REST catalog)
-HOST_PIPELINES_PATH = '/home/bao/BaoBao/Project1/pipelines'
-# The Spark jobs import libs.schemas.contract (the shared point-in-time row
-# order). Mount it too, or spark-submit dies on ModuleNotFoundError.
-HOST_LIBS_PATH = '/home/bao/BaoBao/Project1/libs'
-# `feast apply` reads feature_views.py and writes the registry back into
-# ml/feature_repo/data/, so this mount is read-write.
-HOST_ML_PATH = '/home/bao/BaoBao/Project1/ml'
+from platform_env import NETWORK, bind, feast_registry, lakehouse_environment
 
 SPARK_IMAGE = 'spark-iceberg-fraud:latest'
 
@@ -40,35 +27,10 @@ with DAG(
     tags=['portfolio', 'spark', 'iceberg', 'docker', 'great-expectations'],
 ) as dag:
 
-    # Cả 2 task dưới đây import `pipelines.spark.session` — mount cả cây
-    # pipelines/ (không chỉ pipelines/spark/) để namespace package đó resolve
-    # đúng ở cả 2 nơi, dùng chung 1 mount source.
-    pipelines_mount = Mount(
-        source=HOST_PIPELINES_PATH,
-        target='/opt/workspace/pipelines',
-        type='bind',
-        read_only=True,
-    )
-    libs_mount = Mount(
-        source=HOST_LIBS_PATH,
-        target='/opt/workspace/libs',
-        type='bind',
-        read_only=True,
-    )
-    # Read-write: `feast apply` writes the registry into ml/feature_repo/data/.
-    ml_mount = Mount(
-        source=HOST_ML_PATH,
-        target='/opt/workspace/ml',
-        type='bind',
-        read_only=False,
-    )
-
-    common_environment = {
-        'AWS_ACCESS_KEY_ID': 'admin',
-        'AWS_SECRET_ACCESS_KEY': 'password',
-        'AWS_REGION': 'us-east-1',
-        'PYTHONPATH': '/opt/workspace',
-    }
+    pipelines_mount = bind('pipelines')
+    libs_mount = bind('libs')
+    ml_mount = bind('ml')
+    common_environment = lakehouse_environment()
 
     # Task 1: Bronze → Silver (medallion CANONICAL — pipelines/spark/bronze_to_silver.py)
     bronze_to_silver_task = DockerOperator(
@@ -79,7 +41,7 @@ with DAG(
         api_version='auto',
         auto_remove='force',  # Tự xóa container sau khi chạy xong để tiết kiệm tài nguyên
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network', # Phải trùng với tên network trong docker-compose.infra.yml
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
         mounts=[pipelines_mount, libs_mount],
@@ -116,7 +78,7 @@ with DAG(
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
         mounts=[pipelines_mount, libs_mount],
@@ -148,7 +110,7 @@ with DAG(
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
         mounts=[pipelines_mount, libs_mount],
@@ -177,7 +139,7 @@ with DAG(
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
         mounts=[pipelines_mount, libs_mount],
@@ -215,12 +177,12 @@ with DAG(
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
-        mounts=[pipelines_mount, libs_mount, ml_mount],
+        mounts=[pipelines_mount, libs_mount, ml_mount, feast_registry()],
 
-        environment={**common_environment, 'REDIS_PASSWORD': os.getenv('REDIS_PASSWORD', '')},
+        environment={**common_environment, 'REDIS_PASSWORD': os.environ['REDIS_PASSWORD']},
 
         command="""
         cd /opt/workspace/ml/feature_repo && \
@@ -253,7 +215,7 @@ with DAG(
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
 
         mount_tmp_dir=False,
         mounts=[pipelines_mount, libs_mount],

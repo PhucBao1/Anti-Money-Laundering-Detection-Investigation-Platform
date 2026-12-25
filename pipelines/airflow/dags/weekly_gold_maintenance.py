@@ -17,12 +17,10 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
-from docker.types import Mount
+
+from platform_env import NETWORK, bind, lakehouse_environment
 
 SPARK_IMAGE = 'spark-iceberg-fraud:latest'
-
-HOST_PIPELINES_PATH = '/home/bao/BaoBao/Project1/pipelines'
-HOST_LIBS_PATH = '/home/bao/BaoBao/Project1/libs'
 
 default_args = {
     'owner': 'bao_data_engineer',
@@ -40,20 +38,10 @@ def spark_task(dag, task_id, script, name, driver_memory='2g'):
         api_version='auto',
         auto_remove='force',
         docker_url='unix://var/run/docker.sock',
-        network_mode='my_shared_network',
+        network_mode=NETWORK,
         mount_tmp_dir=False,
-        mounts=[
-            Mount(source=HOST_PIPELINES_PATH, target='/opt/workspace/pipelines',
-                  type='bind', read_only=True),
-            Mount(source=HOST_LIBS_PATH, target='/opt/workspace/libs',
-                  type='bind', read_only=True),
-        ],
-        environment={
-            'AWS_ACCESS_KEY_ID': 'admin',
-            'AWS_SECRET_ACCESS_KEY': 'password',
-            'AWS_REGION': 'us-east-1',
-            'PYTHONPATH': '/opt/workspace',
-        },
+        mounts=[bind('pipelines'), bind('libs')],
+        environment=lakehouse_environment(),
         command=f"""
         /opt/spark/bin/spark-submit \
             --master local[*] \

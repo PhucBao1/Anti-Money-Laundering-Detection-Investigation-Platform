@@ -63,6 +63,10 @@ INSERTS = [
 ]
 if ICEBERG_ENABLED:
     SINK_DDL += [
+        "catalog/lakehouse.sql",
+        "catalog/bronze.sql",
+        "catalog/gold.sql",
+        "catalog/gold_serving.sql",
         "sink/bronze_iceberg_sink.sql",
         "sink/velocity_features_iceberg_sink.sql",
         "sink/fraud_alerts_iceberg_sink.sql",
@@ -132,6 +136,8 @@ def build_streaming_job():
         env, environment_settings=EnvironmentSettings.new_instance().in_streaming_mode().build())
 
     t_env.get_config().set("table.exec.state.ttl", "0")
+    # Casting TIMESTAMP_LTZ to TIMESTAMP uses the session zone; every stored time is UTC.
+    t_env.get_config().set("table.local-time-zone", "UTC")
 
     for statement in SOURCE_DDL + VIEW_DDL + SINK_DDL:
         t_env.execute_sql(load_sql(statement))

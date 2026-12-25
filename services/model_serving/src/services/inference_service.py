@@ -10,9 +10,13 @@ import pandas as pd
 import shap
 from opentelemetry import trace
 
-from libs.features.aml import FEATURE_COLUMNS
+from libs.schemas.pydantic_models.decision import DecisionEvent, DecisionScores
 from services.model_serving.src.core.config import settings
-from services.model_serving.src.core.metrics import AUDIT_PUBLISH_FAILURES
+from services.model_serving.src.core.metrics import (
+    AUDIT_PUBLISH_FAILURES,
+    EXPLANATION_FAILURES,
+    MISSING_FEATURES,
+)
 from services.model_serving.src.services.ensemble_service import compute_final_risk, get_bundle
 from services.model_serving.src.services.feature_service import get_online_features
 from services.model_serving.src.services.kafka_alert_service import send_fraud_alert
@@ -20,6 +24,8 @@ from services.model_serving.src.services.kafka_alert_service import send_fraud_a
 logger = logging.getLogger(__name__)
 
 _explainer = None
+
+_GRAPH_FEATURE_NAMES = {"h_src_": "sender_graph_position", "h_dst_": "receiver_graph_position"}
 
 
 def _get_explainer():
@@ -29,15 +35,24 @@ def _get_explainer():
     return _explainer
 
 
-def _explain_top_features(features: dict, n: int = 5) -> list[dict]:
-    """Top-n SHAP contributions for this prediction, for the analyst's case file."""
-    frame = pd.DataFrame([features])[FEATURE_COLUMNS]
-    values = _get_explainer().shap_values(frame)
+def _explain_top_features(vector: list[float], n: int = 5) -> list[dict]:
+    """Return the n largest SHAP contributions to this score.
+
+    The columns are the bundle's own: 27 without the graph, 91 with it. The 64 embedding
+    columns mean nothing one by one, so each account's 32 are summed into a single entry.
+    """
+    columns = list(get_bundle()["feature_columns"])
+    values = _get_explainer().shap_values(pd.DataFrame([vector], columns=columns))
     # Older SHAP returns a list of two arrays for a binary classifier.
     if isinstance(values, list):
         values = values[1]
-    pairs = sorted(zip(FEATURE_COLUMNS, values[0]), key=lambda p: abs(p[1]), reverse=True)
-    return [{"feature": f, "contribution": round(float(v), 4)} for f, v in pairs[:n]]
+
+    totals: dict[str, float] = {}
+    for column, value in zip(columns, values[0]):
+        name = _GRAPH_FEATURE_NAMES.get(column[:6], column)
+        totals[name] = totals.get(name, 0.0) + float(value)
+    ranked = sorted(totals.items(), key=lambda p: abs(p[1]), reverse=True)
+    return [{"feature": f, "contribution": round(v, 4)} for f, v in ranked[:n]]
 
 
 def block_threshold() -> float:
@@ -148,37 +163,53 @@ def decide(transaction) -> dict:
 
     _t0 = time.perf_counter()
     try:
-        top_features = _explain_top_features(scores["model_features"])
+        top_features = _explain_top_features(scores["model_vector"])
     except Exception:
         # The explanation is for a human reviewer; losing it must not lose the decision.
+        EXPLANATION_FAILURES.inc()
+        logger.exception("no explanation for %s", transaction.transaction_id)
         top_features = []
     span.set_attribute("aml.shap_explain_ms", (time.perf_counter() - _t0) * 1000)
 
-    # Audit every decision, not only the blocks: an approval that later turns out to
-    # be laundering is exactly the case an investigator needs to replay.
-    #
-    # A Kafka outage must not become a payments outage, so the publish failure is
-    # counted and logged rather than raised. The hole in the compliance record is
-    # real: alert on any nonzero AUDIT_PUBLISH_FAILURES rate.
+    for name in scores["missing_features"]:
+        MISSING_FEATURES.labels(name).inc()
+
+    # Audit every decision, approvals included: one that turns out to be laundering has to be
+    # replayable. A failure here is counted, not raised, so it cannot stop payments.
     rule_hits = [hit.as_dict() for hit in scores["rule_hits"]]
+
+    public_scores = {
+        "model_risk": scores["model_risk"],     # what the decision was taken on, a percentile
+        "model_score": scores["model_score"],   # calibrated probability, for a human
+        "gbm_margin": scores["model_margin"],
+        "gbm_risk": scores["gbm_risk"],
+        "gnn_margin": scores["gnn_margin"],     # None when no graph model is deployed
+        "gnn_risk": scores["gnn_risk"],
+        "rule_score": scores["rule_score"],
+    }
 
     _t0 = time.perf_counter()
     try:
-        send_fraud_alert({
-            "transaction_id": transaction.transaction_id,
-            "sender_node": transaction.sender_node,
-            "receiver_node": transaction.receiver_node,
-            "decision": decision,
-            "risk_score": final_score,
-            "feature_snapshot": scores["model_features"],
-            # A score without its reasons is a record of a NUMBER, not of a decision. It
-            # cannot answer "why was this payment stopped" — the one question both an
-            # investigator and a regulator will ask.
-            "rule_hits": rule_hits,
-            "top_features": top_features,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "event_type": "audit",
-        })
+        event = DecisionEvent(
+            transaction_id=transaction.transaction_id,
+            decision=decision,
+            sender_node=transaction.sender_node,
+            receiver_node=transaction.receiver_node,
+            event_time=transaction.event_time,
+            timestamp=datetime.now(timezone.utc),
+            amount_paid=transaction.amount_paid,
+            pay_currency=transaction.pay_currency,
+            amount_received=transaction.amount_received,
+            recv_currency=transaction.recv_currency,
+            payment_format=transaction.payment_format,
+            risk_score=final_score,
+            scores=DecisionScores(**public_scores),
+            rule_hits=rule_hits,
+            top_features=top_features,
+            feature_snapshot=scores["model_features"],
+            missing_features=scores["missing_features"],
+        )
+        send_fraud_alert(event.model_dump(mode="json"))
     except Exception:
         AUDIT_PUBLISH_FAILURES.inc()
         logger.error("audit event lost for %s", transaction.transaction_id, exc_info=True)
@@ -192,15 +223,7 @@ def decide(transaction) -> dict:
         # tells an analyst nothing they can act on; "paid 47 distinct counterparties across
         # 30 banks in the last hour" is a case.
         "rule_hits": rule_hits,
-        "scores": {
-            "model_risk": scores["model_risk"],       # WHAT THE DECISION WAS TAKEN ON: a
-                                                      # percentile of historical risk, [0,1]
-            "model_score": scores["model_score"],     # calibrated probability, for a human
-            "gbm_margin": scores["model_margin"],     # LightGBM's logit
-            "gbm_risk": scores["gbm_risk"],           # its percentile, before blending
-            "gnn_margin": scores["gnn_margin"],       # GraphSAGE's logit — None if not deployed
-            "gnn_risk": scores["gnn_risk"],
-            "rule_score": scores["rule_score"],
-        },
+        "scores": public_scores,
+        "missing_features": scores["missing_features"],
         "features": {**scores["model_features"], **scores["velocity_features"]},
     }

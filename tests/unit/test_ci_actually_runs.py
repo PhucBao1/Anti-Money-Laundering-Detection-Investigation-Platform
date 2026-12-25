@@ -71,8 +71,15 @@ def test_the_images_are_built():
     The scoring image once shipped code older than the model it served, and returned 500 on
     every request. A build that never runs cannot tell you that.
     """
-    services = CI["jobs"]["images"]["strategy"]["matrix"]["service"]
-    assert {"ingestion_api", "model_serving", "feature_materializer"} <= set(services)
+    repo = WORKFLOWS.parents[1]
+    built = set(CI["jobs"]["images"]["strategy"]["matrix"]["service"])
+    if "make up-core" in _all_run_steps():
+        for name in ("apps", "cases"):
+            compose = yaml.safe_load(
+                (repo / "platform" / "compose" / f"docker-compose.{name}.yml").read_text())
+            built |= {Path(spec["build"]["dockerfile"]).parent.name
+                      for spec in compose["services"].values() if "build" in spec}
+    assert {path.parent.name for path in repo.glob("services/*/Dockerfile")} <= built
 
 
 def test_the_superseded_workflows_are_gone():

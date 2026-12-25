@@ -1,10 +1,10 @@
 """
 qa.ask() — a free-form question over one case, grounded the same way the automatic write-up is.
 """
-from datetime import datetime, timezone
 
 from libs.schemas.pydantic_models.case import Case
 from services.case_manager.src import qa
+from tests.factories import decision_event
 
 SENDER = "0121523_80D1BD2F0"
 RECEIVER = "0134266_814167590"
@@ -12,17 +12,10 @@ STRANGER = "0999999_8DEADBEEF"
 
 
 def _case() -> Case:
-    return Case.from_audit_event({
-        "transaction_id": "t-1", "sender_node": SENDER, "receiver_node": RECEIVER,
-        "decision": "REVIEW", "risk_score": 0.997,
-        "scores": {"model_score": 0.09, "rule_score": 1.0},
-        "rule_hits": [{"rule_id": "SCATTER_10", "typology": "FAN-OUT", "weight": 0.3,
-                       "description": "paid 47 distinct counterparties in the last hour",
-                       "evidence": {"distinct_receivers_1h": 47}}],
-        "top_features": [{"feature": "src_amt_cum", "contribution": 3.7}],
-        "feature_snapshot": {}, "timestamp": datetime.now(timezone.utc).isoformat(),
-        "event_type": "audit",
-    })
+    return Case.from_audit_event(decision_event(
+        transaction_id="t-1", sender_node=SENDER, receiver_node=RECEIVER, risk_score=0.997,
+        scores={"model_score": 0.09},
+        top_features=[{"feature": "src_amt_cum", "contribution": 3.7}]))
 
 
 def _stub(monkeypatch, answers):

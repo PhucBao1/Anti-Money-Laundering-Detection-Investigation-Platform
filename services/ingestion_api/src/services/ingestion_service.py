@@ -5,11 +5,6 @@ from services.ingestion_api.src.services.kafka_service import publish_transactio
 logger = logging.getLogger(__name__)
 
 
-def process_transaction(transaction):
-    payload = transaction.model_dump()
-
-    publish_transaction(payload)
-
-    logger.info(
-        f"Transaction accepted: {transaction.transaction_id}"
-    )
+async def process_transaction(transaction) -> None:
+    await publish_transaction(transaction.model_dump())
+    logger.info("transaction accepted: %s", transaction.transaction_id)

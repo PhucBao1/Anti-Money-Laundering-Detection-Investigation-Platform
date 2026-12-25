@@ -26,7 +26,7 @@ LLM_LATENCY = Histogram("llm_latency_seconds", "Model latency",
                         buckets=(1, 5, 10, 30, 60, 120, 300))
 
 # Meant for paging, because an ungrounded draft raises no exception and has normal latency.
-# Nothing increments this counter yet.
+# Incremented by trace.py.
 LLM_UNGROUNDED = Counter("llm_ungrounded_total",
                          "Drafts discarded because the model named a fact not in the evidence")
 

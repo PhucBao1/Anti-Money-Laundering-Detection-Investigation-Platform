@@ -22,12 +22,41 @@ from tests.conftest import requires_model
 pytestmark = requires_model
 
 
-def test_redis_down_yields_default_velocity(monkeypatch):
+def _redis_down(monkeypatch):
     def explode(*_a, **_k):
         raise ConnectionError("Redis connection refused")
 
     monkeypatch.setattr(redis_feature_service.redis_client, "hgetall", explode)
-    assert redis_feature_service.get_velocity_features("020_X") == DEFAULT_VELOCITY_FEATURES
+
+
+def test_redis_down_yields_default_velocity_and_says_so(monkeypatch):
+    _redis_down(monkeypatch)
+    monkeypatch.setattr(feature_service, "fetch_account_states",
+                        lambda nodes: {n: dict(DEFAULT_ACCOUNT_STATE) for n in nodes})
+
+    bundle = feature_service.get_online_features("020_A", "03196_B")
+    assert set(bundle["velocity"].values()) == {0}
+    assert bundle["missing"] == ["sender_history", "receiver_history",
+                                 "sender_velocity", "receiver_velocity"]
+
+
+def test_a_history_feast_still_has_is_not_missing(monkeypatch):
+    _redis_down(monkeypatch)
+    known = {**DEFAULT_ACCOUNT_STATE, "out_degree": 40}
+    monkeypatch.setattr(feature_service, "fetch_account_states",
+                        lambda nodes: {n: dict(known) for n in nodes})
+
+    assert feature_service.get_online_features("020_A", "03196_B")["missing"] == [
+        "sender_velocity", "receiver_velocity"]
+
+
+def test_a_cold_account_is_not_reported_as_missing(monkeypatch):
+    """B13: an outage and a new account gave the same zeros and nothing told them apart."""
+    monkeypatch.setattr(redis_feature_service.redis_client, "hgetall", lambda k: {})
+    monkeypatch.setattr(feature_service, "fetch_account_states",
+                        lambda nodes: {n: dict(DEFAULT_ACCOUNT_STATE) for n in nodes})
+
+    assert feature_service.get_online_features("020_A", "03196_B")["missing"] == []
 
 
 def test_redis_miss_is_not_an_error(monkeypatch):

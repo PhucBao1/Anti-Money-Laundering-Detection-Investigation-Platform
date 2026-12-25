@@ -12,7 +12,7 @@ against a real pgvector store and a real self-hosted model. Everything it prints
 platform, not staged.
 
     LLM_ENABLED=true \\
-    CASES_DSN=postgresql://admin:password@localhost:5432/fraud_cases \\
+    CASES_DSN=<postgres dsn> \\
     LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:3b-instruct \\
     REG_EMBED_MODEL=bge-m3 \\
     python -m scripts.demo.golden_path_scoped

@@ -1,20 +1,20 @@
 FROM python:3.10-slim
 
-WORKDIR /app
-
-# Thiết lập biến môi trường để Python không tạo file .pyc và in log trực tiếp
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH="/app"
 
-# [SỬA LỖI SLIM] Cài C-compiler và thư viện Kafka, sau đó dọn dẹp cache ngay để nhẹ image
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    librdkafka-dev \
-    && rm -rf /var/lib/apt/lists/*
+RUN useradd -m appuser
 
-COPY ./services/feature_materializer /app/services/feature_materializer
+WORKDIR /app
 
-RUN pip install --no-cache-dir -r  /app/services/feature_materializer/requirements.txt
+# Pinned dependencies first, so source changes reuse this layer. `make lock` regenerates them.
+COPY services/feature_materializer/requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir -r /tmp/requirements.lock
 
-CMD ["python", "services/feature_materializer/src/main.py"]
+COPY --chown=appuser:appuser libs/ /app/libs/
+COPY --chown=appuser:appuser services/feature_materializer/ /app/services/feature_materializer/
+
+USER appuser
+
+CMD ["python", "-m", "services.feature_materializer.src.main"]

@@ -104,8 +104,8 @@ resource "azurerm_container_app" "serving" {
     max_replicas = 10 # the headroom KEDA uses under load — the autoscaling the demo shows
 
     container {
-      name = "serving"
-      image = "${var.acr_login_server}/model-serving:${var.image_tag}"
+      name   = "serving"
+      image  = "${var.acr_login_server}/model-serving:${var.image_tag}"
       cpu    = 2.0
       memory = "4Gi"
 
@@ -307,6 +307,14 @@ resource "azurerm_container_app" "case_manager" {
       env {
         name        = "CASES_DSN"
         secret_name = "cases-dsn"
+      }
+      env {
+        name  = "OIDC_ISSUER"
+        value = var.oidc_issuer
+      }
+      env {
+        name  = "OIDC_JWKS_URL"
+        value = "${var.oidc_issuer}/protocol/openid-connect/certs"
       }
       env {
         name  = "KAFKA_BROKERS"

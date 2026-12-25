@@ -1,6 +1,6 @@
 -- The topic also carries shadow scores, which are not decisions and must not be
 -- counted as such. `event_type` is the discriminator.
-INSERT INTO fraud_audit_iceberg
+INSERT INTO lakehouse.gold.fraud_audit
 SELECT
     transaction_id,
     sender_node,
@@ -8,7 +8,7 @@ SELECT
     decision,
     risk_score,
     feature_snapshot,
-    `timestamp` AS decided_at,
+    CAST(`timestamp` AS TIMESTAMP(3)) AS decided_at,
     event_type
 FROM raw_audit_events
 WHERE event_type = 'audit'

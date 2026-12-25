@@ -30,26 +30,16 @@ import subprocess
 import time
 from pathlib import Path
 
+from libs.lakehouse.catalog import open_catalog
+
 
 # Where the neo4j container looks for import files (the `neo4j-import` volume).
 IMPORT_DIR = Path(os.getenv("NEO4J_IMPORT_DIR", "/var/lib/neo4j/import"))
-CONTAINER = os.getenv("NEO4J_CONTAINER", "fraud-neo4j")
+CONTAINER = os.getenv("NEO4J_CONTAINER", "fincrime-neo4j-1")
 
 
 def _table():
-    from pyiceberg.catalog.sql import SqlCatalog
-
-    catalog = SqlCatalog("lakehouse", **{
-        "uri": os.getenv("ICEBERG_PY_URI",
-                         "postgresql+psycopg2://admin:password@localhost:5432/iceberg_metadata"),
-        "warehouse": os.getenv("ICEBERG_WAREHOUSE", "s3a://warehouse/"),
-        "s3.endpoint": os.getenv("S3_ENDPOINT_HOST", "http://localhost:9000"),
-        "s3.access-key-id": os.getenv("AWS_ACCESS_KEY_ID", "admin"),
-        "s3.secret-access-key": os.getenv("AWS_SECRET_ACCESS_KEY", "password"),
-        "s3.region": os.getenv("AWS_REGION", "us-east-1"),
-        "s3.connect-timeout": "60", "s3.request-timeout": "600",
-    })
-    return catalog.load_table(("gold", "account_edges"))
+    return open_catalog(request_timeout_seconds=600).load_table(("gold", "account_edges"))
 
 
 def export_csv(out_dir: Path, limit: int | None = None) -> tuple[int, int]:
