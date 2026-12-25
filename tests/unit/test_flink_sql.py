@@ -233,7 +233,9 @@ def test_the_audit_source_reads_the_time_the_scorer_writes(t_env, tmp_path):
     select = select[select.index("SELECT"):]
     rows = list(t_env.execute_sql(
         f"SELECT CAST(decided_at AS STRING), risk_score FROM ({select})").collect())
-    assert [tuple(r) for r in rows] == [("2026-12-25 01:02:03.456", 0.2227)]
+    (decided_at, risk), = rows
+    # Flink 1.19 keeps the microseconds, 2.x stops at milliseconds.
+    assert decided_at.startswith("2026-12-25 01:02:03.456") and risk == 0.2227
 
 
 def test_the_audit_sink_upserts_rather_than_appends():
