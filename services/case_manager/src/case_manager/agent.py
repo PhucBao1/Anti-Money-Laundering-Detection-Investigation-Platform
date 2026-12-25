@@ -12,7 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from typing import Annotated, Literal, TypedDict
 
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 from case_manager import guardrails, memory, regulatory, semantic
 from case_manager import llm
 from case_manager.llm import MODEL
@@ -140,7 +140,7 @@ MAX_DRAFTS = 2          # then the case ships without a write-up
 
 
 class State(TypedDict):
-    case: Case
+    alert: Alert
     evidence: dict
     related: list[dict]
     similar: list[dict]
@@ -153,7 +153,7 @@ class State(TypedDict):
 
 def gather_evidence(state: State) -> dict:
     """Build the evidence pack, the base of everything the model is shown."""
-    return {"evidence": evidence_pack(state["case"]), "attempts": 0, "failures": []}
+    return {"evidence": evidence_pack(state["alert"]), "attempts": 0, "failures": []}
 
 
 def look_up_the_ring(state: State) -> dict:
@@ -169,8 +169,8 @@ def look_up_related_cases(state: State) -> dict:
 
     Both are optional enrichments: a failed lookup returns an empty list.
     """
-    case = state["case"]
-    exact = memory.related_cases(case.sender_node, case.receiver_node, limit=5)
+    alert = state["alert"]
+    exact = memory.related_cases(alert.sender_node, alert.receiver_node, limit=5)
     fuzzy = semantic.similar_cases(state["evidence"], limit=3)
     return {"related": exact, "similar": fuzzy}
 
@@ -237,7 +237,7 @@ def check(state: State) -> dict:
 
     except (guardrails.Malformed, guardrails.Overreach) as exc:
         logger.warning("draft %d rejected for %s: %s",
-                       state["attempts"], state["case"].case_id, exc)
+                       state["attempts"], state["alert"].alert_id, exc)
         return {"failures": [str(exc)], "result": None}
 
     answer["grounded"] = True
@@ -256,7 +256,7 @@ def _after_check(state: State) -> Literal["retry", "done", "give_up"]:
 def give_up(state: State) -> dict:
     """Ship the case without a write-up; its score, rule hits and ring are unaffected."""
     logger.error("no grounded write-up for %s after %d attempts; the case ships with its evidence",
-                 state["case"].case_id, state["attempts"])
+                 state["alert"].alert_id, state["attempts"])
     return {"result": None}
 
 
@@ -289,7 +289,7 @@ def build_graph():
 _GRAPH = None
 
 
-def investigate(case: Case) -> dict | None:
+def investigate(alert: Alert) -> dict | None:
     """Return a grounded write-up for the case, or None.
 
     None is a normal outcome: the drafts were rejected, or the model server is unavailable.
@@ -300,18 +300,18 @@ def investigate(case: Case) -> dict | None:
 
     try:
         # A trace is written for successful, rejected and crashed runs alike.
-        with Trace(case.case_id, model=MODEL) as tr:
-            final = _GRAPH.invoke({"case": case, "evidence": {}, "related": [], "similar": [],
+        with Trace(alert.alert_id, model=MODEL) as tr:
+            final = _GRAPH.invoke({"alert": alert, "evidence": {}, "related": [], "similar": [],
                                    "indicators": [], "draft": None, "attempts": 0,
                                    "failures": [], "result": None})
             result = final["result"]
             tr.record(attempts=final.get("attempts", 0),
                       grounded=result is not None, rejections=final.get("failures", []))
 
-        # Do not index the case for similarity here: `case_vectors` has a foreign key on `cases` and
-        # this case is not stored yet. consumer.handle() indexes it after the upsert.
+        # Do not index the case for similarity here: `alert_vectors` has a foreign key on `alerts` and
+        # this alert is not stored yet. consumer.handle() indexes it after the insert.
         return result
     except Exception:
         # The model server may be down or slow. The case must still open.
-        logger.warning("investigation unavailable for %s", case.case_id, exc_info=True)
+        logger.warning("investigation unavailable for %s", alert.alert_id, exc_info=True)
         return None

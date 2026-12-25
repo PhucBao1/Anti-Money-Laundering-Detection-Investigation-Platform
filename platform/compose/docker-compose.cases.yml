@@ -84,6 +84,9 @@ services:
     command: python -m case_manager.consumer
     environment:
       <<: *case-environment
+      SAMPLE_SEED: ${SAMPLE_SEED:?run `make env` to add SAMPLE_SEED to .env}
+      SAMPLE_PER_DAY: ${SAMPLE_PER_DAY:-5}
+      IMMEDIATE_SCORE_SHARE: ${IMMEDIATE_SCORE_SHARE:-0}
     healthcheck:
       disable: true
 

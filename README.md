@@ -89,6 +89,12 @@ make up-core
 make e2e
 ```
 
+Alerts are grouped into one case per customer. Load the bank's customer file so that all of a
+customer's accounts count as one:
+```bash
+make parties PARTIES=data/HI-Medium_accounts.csv
+```
+
 With streaming features (Flink) and the lakehouse, about 3 GB more:
 ```bash
 make up
@@ -115,7 +121,7 @@ make smoke
 ```
 
 `make e2e-outages` stops Kafka, the database and the services in turn, and checks that every flagged
-transfer still gets its case.
+transfer still reaches a case.
 
 Ingestion API runs at `localhost:8000`, the scoring API at `localhost:8002`, the case API at
 `localhost:8003`, Keycloak at `localhost:8180`, Kong's single entry point at `localhost:8080`, MLflow at `localhost:5000`, Grafana at `localhost:3000`, Jaeger at

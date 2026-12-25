@@ -11,7 +11,7 @@ from case_manager import semantic, trace
 
 RING = {"hops": 12, "days_open": 5, "amounts": [132713.46, 18264.20]}
 PACK_A = {
-    "case_id": "a", "decision": "REVIEW",
+    "alert_id": "a", "decision": "REVIEW",
     "model": {"risk_percentile": 0.997},
     "rules": [{"typology": "SCATTER"}, {"typology": "GATHER"}],
     "ring": RING,
@@ -39,7 +39,7 @@ def test_the_render_describes_the_shape_not_the_accounts():
 def test_two_cases_with_the_same_shape_render_almost_identically():
     """Different accounts, different exact amounts, same STRUCTURE -> the retrieval key is the same."""
     pack_b = {
-        "case_id": "b", "decision": "REVIEW",
+        "alert_id": "b", "decision": "REVIEW",
         "model": {"risk_percentile": 0.991},
         "rules": [{"typology": "GATHER"}, {"typology": "SCATTER"}],   # order flipped
         "ring": {"hops": 12, "days_open": 5, "amounts": [155000.0, 20000.0]},  # different amounts
@@ -50,7 +50,7 @@ def test_two_cases_with_the_same_shape_render_almost_identically():
 
 
 def test_a_ringless_low_risk_case_renders_differently():
-    plain = {"case_id": "c", "decision": "REVIEW", "model": {"risk_percentile": 0.2},
+    plain = {"alert_id": "c", "decision": "REVIEW", "model": {"risk_percentile": 0.2},
              "rules": [], "top_features": []}
     assert semantic.render(plain) != semantic.render(PACK_A)
     assert "no rules fired" in semantic.render(plain)

@@ -5,55 +5,55 @@ supplies them. `assert_grounded` finds account ids that are not in the pack.
 """
 from __future__ import annotations
 
-from fincrime_core.contracts.case import Case
+from fincrime_core.contracts.alert import Alert
 
 
-def evidence_pack(case: Case, history: dict | None = None) -> dict:
+def evidence_pack(alert: Alert, history: dict | None = None) -> dict:
     """Return every provable fact about the case in one structure.
 
     This is the only case data the model sees: no raw features and no database handle.
     """
     pack: dict = {
-        "case_id": case.case_id,
-        "decision": case.decision,
+        "alert_id": alert.alert_id,
+        "decision": alert.decision,
         "transaction": {
-            "id": case.transaction_id,
-            "from": case.sender_node,
-            "to": case.receiver_node,
-            "at": (case.event_time or case.decided_at).isoformat(),
+            "id": alert.transaction_id,
+            "from": alert.sender_node,
+            "to": alert.receiver_node,
+            "at": (alert.event_time or alert.decided_at).isoformat(),
             **{name: value for name, value in (
-                ("amount_paid", case.amount_paid), ("pay_currency", case.pay_currency),
-                ("amount_received", case.amount_received), ("recv_currency", case.recv_currency),
-                ("payment_format", case.payment_format)) if value is not None},
+                ("amount_paid", alert.amount_paid), ("pay_currency", alert.pay_currency),
+                ("amount_received", alert.amount_received), ("recv_currency", alert.recv_currency),
+                ("payment_format", alert.payment_format)) if value is not None},
         },
         "model": {
             # The raw probability is tiny even for risky cases, so the percentile comes first.
             "risk_percentile": round(
-                case.risk_score if case.model_risk is None else case.model_risk, 6),
-            "calibrated_probability": round(case.model_score, 6),
+                alert.risk_score if alert.model_risk is None else alert.model_risk, 6),
+            "calibrated_probability": round(alert.model_score, 6),
         },
         # Include the observed values: analysts and regulators need the reason, not only the score.
         "rules": [
             {"typology": hit.typology, "why": hit.description, "evidence": hit.evidence}
-            for hit in case.rule_hits
+            for hit in alert.rule_hits
         ],
         "top_features": [
-            {"feature": f.feature, "contribution": f.contribution} for f in case.top_features
+            {"feature": f.feature, "contribution": f.contribution} for f in alert.top_features
         ],
     }
 
-    if case.missing_features:
-        pack["not_available_at_decision"] = case.missing_features
+    if alert.missing_features:
+        pack["not_available_at_decision"] = alert.missing_features
 
-    if case.ring:
+    if alert.ring:
         # Comes from the graph, not from a model.
         pack["ring"] = {
-            "closing_transfer": case.ring["closing_hop"],
-            "hops": case.ring["hops"],
-            "opened": case.ring["opened"],
-            "days_open": case.ring["days"],
-            "path": case.ring["accounts"],
-            "amounts": case.ring["amounts"],
+            "closing_transfer": alert.ring["closing_hop"],
+            "hops": alert.ring["hops"],
+            "opened": alert.ring["opened"],
+            "days_open": alert.ring["days"],
+            "path": alert.ring["accounts"],
+            "amounts": alert.ring["amounts"],
         }
 
     if history:

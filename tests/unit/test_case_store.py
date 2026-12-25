@@ -1,25 +1,8 @@
-"""
-The case: where a decision becomes something a human can work, and a fact can come back.
-
-`gold.fraud_audit` already records every decision, immutably. A case is the other half —
-the part with a human in it. It has state, an owner, and an OUTCOME, and that outcome is
-the only new information this platform ever produces:
-
-  * it is the LABEL the next model trains on. Without it, every retrain relearns the same
-    static dataset, and the model never improves at the thing it is actually wrong about —
-    the 6,626 false positives an analyst wades through to find 79 real cases.
-  * it is the EVAL SET for anything an LLM does here.
-
-These tests are pure: no Postgres. What they pin is the contract — the id derivation that
-makes Kafka redelivery safe, and the outcome taxonomy that stops invented labels reaching
-the trainer. The store's SQL behaviour is exercised against a real database in
-tests/integration.
-"""
+"""What the consumer does with an audit event. The SQL is tested in tests/integration."""
 
 import pytest
 
-from fincrime_core.contracts.case import (
-    Case, CaseOutcome, CaseStatus, make_case_id)
+from fincrime_core.contracts.alert import Alert, make_alert_id
 from case_manager.consumer import handle
 from tests.factories import decision_event
 
@@ -42,8 +25,8 @@ def test_the_case_id_is_derived_from_the_transaction():
     open a second case for the same payment every time, and an analyst queue with duplicate
     cases is a queue nobody trusts.
     """
-    assert make_case_id("abc") == make_case_id("abc")
-    assert make_case_id("abc") != make_case_id("abd")
+    assert make_alert_id("abc") == make_alert_id("abc")
+    assert make_alert_id("abc") != make_alert_id("abd")
 
 
 def test_a_case_carries_the_reasons_and_not_only_the_score():
@@ -53,7 +36,7 @@ def test_a_case_carries_the_reasons_and_not_only_the_score():
     narrative would have to invent the reasoning — the worst failure mode available in a
     compliance record.
     """
-    case = Case.from_audit_event(audit_event())
+    case = Alert.from_audit_event(audit_event())
 
     assert {h.typology for h in case.rule_hits} == {"SCATTER", "GATHER"}
     scatter = next(h for h in case.rule_hits if h.typology == "SCATTER")
@@ -65,15 +48,8 @@ def test_a_case_carries_the_reasons_and_not_only_the_score():
     assert case.feature_snapshot["src_outdeg"] == 1400.0
 
 
-def test_a_new_case_starts_open_with_no_verdict():
-    case = Case.from_audit_event(audit_event())
-    assert case.status is CaseStatus.OPEN
-    assert case.outcome is None
-    assert case.closed_at is None
-
-
 def test_the_summary_reads_as_a_triage_line():
-    summary = Case.from_audit_event(audit_event()).summary()
+    summary = Alert.from_audit_event(audit_event()).summary()
     assert "REVIEW" in summary
     assert "66_MULE_OUT -> 77_MULE_IN" in summary
     assert "GATHER" in summary and "SCATTER" in summary
@@ -82,39 +58,39 @@ def test_the_summary_reads_as_a_triage_line():
 @pytest.mark.parametrize("decision", ["REVIEW", "BLOCK"])
 def test_review_and_block_open_a_case(monkeypatch, decision):
     opened = []
-    monkeypatch.setattr("case_manager.consumer.store.upsert",
-                        lambda case: opened.append(case) or True)
+    monkeypatch.setattr("case_manager.consumer.store.add_alert",
+                        lambda case: opened.append(case) or 'case_1')
 
     assert handle(audit_event(decision=decision)) is True
     assert opened[0].decision == decision
 
 
-def test_similarity_indexing_happens_after_the_upsert_not_before(monkeypatch):
+def test_similarity_indexing_happens_after_the_insert_not_before(monkeypatch):
     """
-    case_vectors.case_id has a foreign key on cases.case_id. Indexing a case before it is
-    store.upsert()'d fails that constraint on every single investigation — this was live in
+    alert_vectors.alert_id has a foreign key on alerts. Indexing an alert before it is
+    stored fails that constraint on every single investigation — this was live in
     production code until caught by a real Postgres round-trip, because semantic.index()'s
     own try/except swallows the FK violation silently. The order, not just that both
     eventually get called, is the thing worth pinning here.
     """
     calls = []
     monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("case_manager.consumer.store.upsert",
-                        lambda case: calls.append("upsert") or True)
+    monkeypatch.setattr("case_manager.consumer.store.add_alert",
+                        lambda case: calls.append("insert") or "case_1")
     monkeypatch.setattr("case_manager.consumer.investigate",
                         lambda case: {"summary": "test", "citations": []})
     monkeypatch.setattr("case_manager.consumer.semantic.index",
                         lambda case_id, evidence: calls.append("index") or True)
 
     assert handle(audit_event(decision="BLOCK")) is True
-    assert calls == ["upsert", "index"]
+    assert calls == ["insert", "index"]
 
 
 def test_a_redelivery_does_not_re_index(monkeypatch):
-    """upsert() returns False on ON CONFLICT DO NOTHING — a redelivered event must not spend
-    an embedding call re-indexing evidence that is already in case_vectors."""
+    """add_alert() returns None: a redelivered event must not spend
+    an embedding call re-indexing evidence that is already in alert_vectors."""
     monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("case_manager.consumer.store.upsert", lambda case: False)
+    monkeypatch.setattr("case_manager.consumer.store.add_alert", lambda case: None)
     monkeypatch.setattr("case_manager.consumer.investigate",
                         lambda case: {"summary": "test", "citations": []})
     monkeypatch.setattr(
@@ -130,62 +106,41 @@ def test_an_approval_does_not_open_a_case(monkeypatch):
     that do not — the opposite of the job. They are still AUDITED: gold.fraud_audit keeps
     every one, which is what makes an approval-that-was-laundering replayable later.
     """
-    monkeypatch.setattr("case_manager.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.add_alert",
                         lambda case: pytest.fail("an approval must not open a case"))
     assert handle(audit_event(decision="APPROVE")) is False
 
 
 def test_a_shadow_score_is_not_a_decision(monkeypatch):
-    monkeypatch.setattr("case_manager.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.add_alert",
                         lambda case: pytest.fail("a shadow score must not open a case"))
     assert handle(audit_event(event_type="shadow")) is False
 
 
-def test_the_outcome_taxonomy_separates_what_teaches_from_what_does_not():
-    """
-    Only CONFIRMED and FALSE_POSITIVE are labels. Training on an ESCALATED case as if it
-    were confirmed, or on an INCONCLUSIVE one as if it were clean, is INVENTING labels —
-    which is worse than having none, because the model cannot tell the difference.
-    """
-    import ast
-    import inspect
+def test_an_approval_is_offered_to_the_sample_and_never_opens_a_case(monkeypatch):
+    offered = []
+    monkeypatch.setattr("case_manager.consumer.sampling.SEED", "seed")
+    monkeypatch.setattr("case_manager.consumer.sampling.consider", offered.append)
+    assert handle(audit_event(decision="APPROVE")) is False
+    assert offered[0].decision == "APPROVE"
 
-    from case_manager import store
-
-    teaches = {CaseOutcome.CONFIRMED, CaseOutcome.FALSE_POSITIVE}
-    silent = {CaseOutcome.INCONCLUSIVE, CaseOutcome.ESCALATED}
-
-    assert teaches | silent == set(CaseOutcome)
-    assert not teaches & silent
-
-    # And the label query must ASK for exactly the two that teach. Read the CODE, not the
-    # prose: the docstring names the excluded outcomes precisely in order to explain the
-    # exclusion, so it has to come out before we look.
-    function = ast.parse(inspect.getsource(store.labelled)).body[0]
-    if (function.body and isinstance(function.body[0], ast.Expr)
-            and isinstance(function.body[0].value, ast.Constant)):
-        function.body = function.body[1:]              # drop the docstring
-
-    code = ast.dump(ast.Module(body=function.body, type_ignores=[]))
-    assert "CONFIRMED" in code and "FALSE_POSITIVE" in code
-    assert "INCONCLUSIVE" not in code, "an inconclusive case is not a label"
-    assert "ESCALATED" not in code, "an escalated case is not yet a verdict"
+    assert handle({"event_type": "audit", "decision": "APPROVE"}) is False, "logged, not fatal"
 
 
-def test_a_redelivery_must_not_overwrite_a_verdict():
-    """
-    The insert is ON CONFLICT DO NOTHING, and that is load-bearing. Upserting on conflict
-    would let a Kafka redelivery overwrite an analyst's conclusion with the platform's
-    original decision — silently discarding the only new information the system produces.
-    """
-    from pathlib import Path
-    source = (Path(__file__).resolve().parents[2] / "services" / "case_manager" /
-              "src" / "case_manager" / "store.py").read_text()
+def test_housekeeping_failures_do_not_stop_the_consumer(monkeypatch):
+    from case_manager import consumer
 
-    insert = source.split("def upsert")[1]
-    assert "ON CONFLICT (case_id) DO NOTHING" in insert
-    assert "DO UPDATE" not in insert
+    now, ran = [0.0], []
 
-    closing = source.split("def close")[1]
-    # A verdict is not editable: the UPDATE refuses a case that is already closed.
-    assert "status <> 'closed'" in closing
+    def wake_snoozed():
+        raise RuntimeError("database is restarting")
+
+    def run_due():
+        ran.append(now[0])
+
+    monkeypatch.setattr(consumer.workflow, "wake_snoozed", wake_snoozed)
+    monkeypatch.setattr(consumer.sampling, "run_due", run_due)
+    housekeeping = consumer.Housekeeping(clock=lambda: now[0])
+    for now[0] in (0.0, 1.0, 59.0, 61.0):
+        housekeeping.run_if_due()
+    assert ran == [0.0, 61.0]

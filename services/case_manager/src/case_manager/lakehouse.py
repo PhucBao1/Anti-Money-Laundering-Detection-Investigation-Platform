@@ -16,9 +16,9 @@ from fincrime_core.lakehouse.catalog import open_catalog
 # See docs/engineering/DESIGN_NOTES.md#account-edges.
 TABLE = ("gold", "account_edges")
 
-# The transfer itself. Model features are already stored on the case.
+# Never `is_laundering`: showing the dataset's answer would decide the investigation.
 COLUMNS = ("transaction_id", "event_time", "node", "counterparty", "direction",
-           "log_paid", "payment_format", "pay_currency", "is_laundering")
+           "log_paid", "payment_format", "pay_currency")
 
 
 @lru_cache(maxsize=1)
@@ -37,8 +37,7 @@ def _transfers(nodes: set[str], limit: int) -> pd.DataFrame:
     """Return transfers with an endpoint in `nodes`, newest first, one row per transfer."""
     if not nodes:
         return pd.DataFrame(columns=["transaction_id", "event_time", "src_node", "dst_node",
-                                     "payment_format", "pay_currency", "is_laundering",
-                                     "amount"])
+                                     "payment_format", "pay_currency", "amount"])
 
     ids = ", ".join(_quote(n) for n in nodes)
     # A transfer between two requested accounts comes back twice, so scan extra rows to still have

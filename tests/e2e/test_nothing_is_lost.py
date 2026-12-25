@@ -1,4 +1,4 @@
-"""Stop one dependency at a time and check that every flagged transfer still gets its case.
+"""Stop one dependency at a time and check that every flagged transfer still reaches its customer's case.
 
 Stops containers of the local `fincrime` compose project, so it only runs when asked to:
 
@@ -11,8 +11,8 @@ from contextlib import contextmanager
 
 import pytest
 
-from tests.e2e.platform_client import (CASES_URL, SCORING_URL, call, case_for, decide, is_ready,
-                                       sign_in, transfer, wait_for)
+from tests.e2e.platform_client import (CASES_URL, SCORING_URL, call, case_for, decide, evidence,
+                                       is_ready, sign_in, transfer, wait_for)
 from tests.e2e.test_golden_path import MULE_RECEIVER, MULE_SENDER, seeded_mule  # noqa: F401
 
 pytestmark = [
@@ -44,8 +44,10 @@ def flag(count: int) -> list[str]:
 def assert_each_has_one_case(transaction_ids: list[str]) -> None:
     headers = sign_in("lan.investigator")
     wait_for(lambda: all(case_for(tx, headers) for tx in transaction_ids), timeout=120, interval=3)
-    _, cases = call(f"{CASES_URL}/api/v1/cases?limit=500", headers=headers)
-    seen = [c["transaction_id"] for c in cases]
+    # All from one sender, so they must share one case, each stored once.
+    cases = {case_for(tx, headers) for tx in transaction_ids}
+    assert len(cases) == 1
+    seen = [alert["transaction_id"] for alert in evidence(cases.pop(), headers)]
     assert [seen.count(tx) for tx in transaction_ids] == [1] * len(transaction_ids)
 
 

@@ -114,6 +114,18 @@ resource "azurerm_key_vault_secret" "api_key" {
   key_vault_id = module.security.key_vault_id
 }
 
+# Fixes the daily random sample below the alert threshold. Predictable draws would defeat it.
+resource "random_password" "sample_seed" {
+  length  = 48
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "sample_seed" {
+  name         = "sample-seed"
+  value        = random_password.sample_seed.result
+  key_vault_id = module.security.key_vault_id
+}
+
 module "apps" {
   source                         = "./modules/apps"
   name                           = local.name
@@ -140,6 +152,7 @@ module "apps" {
     "kafka-connection" = azurerm_key_vault_secret.kafka_connection.versionless_id
     "cases-dsn"        = azurerm_key_vault_secret.cases_dsn.versionless_id
     "api-key"          = azurerm_key_vault_secret.api_key.versionless_id
+    "sample-seed"      = azurerm_key_vault_secret.sample_seed.versionless_id
   }
 }
 

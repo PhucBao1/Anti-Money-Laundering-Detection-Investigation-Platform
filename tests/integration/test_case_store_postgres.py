@@ -1,119 +1,174 @@
-"""
-store.py, against a real Postgres — the round-trip test_case_store.py's docstring promised and
-never shipped.
-
-WHY THIS EXISTS
----------------
-`ring` and `llm_triage` are set on the in-memory `Case` in consumer.py's handle(), but the SCHEMA
-and the upsert() INSERT never listed them — psycopg2 silently drops attributes upsert() does not
-ask for. A grounded, verified LLM write-up was computed, graded, and then thrown away on the way
-into the database. The unit tests in tests/unit/test_case_store.py cannot catch this: they
-monkeypatch store.upsert entirely, so the actual SQL never ran. Only a real INSERT then SELECT
-would have shown `llm_triage` coming back None.
-"""
-import os
-from datetime import datetime, timezone
+"""Alerts and customers in a real Postgres: grouping, redelivery, migrations, customer file."""
+import threading
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from case_manager import parties, store
+from fincrime_core.contracts.alert import Alert
+from tests.factories import decision_event
+
 psycopg2 = pytest.importorskip("psycopg2")
 
-DSN = os.getenv("CASES_DSN", "")
-
-pytestmark = pytest.mark.skipif(
-    not os.getenv("CASES_DSN") and os.getenv("CI") == "true",
-    reason="no CASES_DSN in CI; run a local Postgres and set CASES_DSN to exercise this")
+HEADER = "Bank Name,Bank ID,Account Number,Entity ID,Entity Name\n"
 
 
-@pytest.fixture
-def db():
-    from case_manager import store
-
-    try:
-        conn = psycopg2.connect(DSN)
-        conn.close()
-    except Exception as exc:                                  # pragma: no cover
-        pytest.skip(f"Postgres unreachable at {DSN}: {exc}")
-
-    store.init_schema(DSN)
-    yield store
-    with psycopg2.connect(DSN) as conn, conn.cursor() as cur:
-        cur.execute("DELETE FROM cases WHERE case_id LIKE 'test_roundtrip_%'")
-        conn.commit()
+def alert(transaction_id, sender="066_MULE_OUT", **overrides) -> Alert:
+    return Alert.from_audit_event(decision_event(
+        transaction_id=transaction_id, sender_node=sender, **overrides))
 
 
-def _case(**overrides):
-    from fincrime_core.contracts.case import Case
-
-    base = dict(
-        case_id="test_roundtrip_001",
-        transaction_id="test_roundtrip_txn_001",
-        sender_node="10_TEST_SRC",
-        receiver_node="20_TEST_DST",
-        decision="BLOCK",
-        risk_score=0.99,
-        model_score=0.9,
-        rule_score=0.2,
-        decided_at=datetime.now(timezone.utc),
-    )
-    base.update(overrides)
-    return Case(**base)
+def customer_file(tmp_path, *rows):
+    path = tmp_path / "accounts.csv"
+    path.write_text(HEADER + "".join(f"A Bank,{row}\n" for row in rows))
+    return str(path)
 
 
-def test_ring_and_llm_triage_survive_a_real_round_trip(db):
-    """
-    The exact gap that made it to production: both fields set on the object, both readable
-    back out unchanged. A test that only checks upsert()'s return value would have passed
-    the whole time this was broken — it has to read the row back.
-    """
-    case = _case(
-        ring={"hops": 4, "days": 2, "accounts": ["10_TEST_SRC", "20_TEST_DST", "10_TEST_SRC"]},
-        llm_triage={"summary": "test narrative", "citations": ["evidence.rule_hits[0]"]})
+def test_everything_on_an_alert_survives_the_round_trip(case_db):
+    sent = alert("t1", missing_features=["sender_history"])
+    sent.ring = {"hops": 4, "accounts": ["66_MULE_OUT", "77_MULE_IN"]}
+    sent.llm_triage = {"summary": "a draft", "citations": []}
+    case_id = store.add_alert(sent)
 
-    assert db.upsert(case) is True
-
-    stored = db.get(case.case_id)
-    assert stored is not None
-    assert stored.ring == case.ring
-    assert stored.llm_triage == case.llm_triage
+    stored, = store.alerts_of(case_id)
+    assert stored.model_dump(exclude={"case_id"}) == sent.model_dump(exclude={"case_id"})
 
 
-def test_a_case_with_neither_still_opens(db):
-    """The common path: most cases have no ring (no closing hop) and no write-up (LLM_ENABLED
-    off, or the model gave up). Neither field may be required by the schema."""
-    case = _case(case_id="test_roundtrip_002", transaction_id="test_roundtrip_txn_002")
-
-    assert db.upsert(case) is True
-
-    stored = db.get(case.case_id)
-    assert stored.ring is None
-    assert stored.llm_triage is None
+def test_two_alerts_about_one_customer_make_one_case(case_db):
+    first, second = store.add_alert(alert("t1")), store.add_alert(alert("t2", risk_score=0.99))
+    assert first == second
+    assert store.get_row(first)["risk_score"] == 0.99
+    assert store.get(first).version == 2, "someone reading the case must learn it changed"
 
 
-def test_the_transfer_and_missing_inputs_survive_the_round_trip(db):
-    from fincrime_core.contracts.case import Case
-    from tests.factories import decision_event
-
-    case = Case.from_audit_event(decision_event(
-        transaction_id="test_roundtrip_txn_003", missing_features=["sender_history"]))
-    case.case_id = "test_roundtrip_003"
-    assert db.upsert(case) is True
-
-    frozen = ("model_risk", "model_score", "rule_score", "event_time", "amount_paid",
-              "pay_currency", "amount_received", "recv_currency", "payment_format",
-              "missing_features", "rule_hits", "top_features", "decided_at")
-    stored = db.get(case.case_id)
-    assert {f: getattr(stored, f) for f in frozen} == {f: getattr(case, f) for f in frozen}
+def test_accounts_of_one_customer_share_a_case(case_db, tmp_path):
+    parties.load(customer_file(tmp_path, "66,A1,CUST,Corporation #1", "70,B2,CUST,Corporation #1"))
+    assert store.add_alert(alert("t1", "066_A1")) == store.add_alert(alert("t2", "0070_B2"))
 
 
-def test_migrations_run_once_and_upgrade_an_old_database(db):
-    """The schema was one CREATE TABLE IF NOT EXISTS, so new columns never reached old tables."""
-    with psycopg2.connect(DSN) as conn, conn.cursor() as cur:
-        cur.execute("DROP TABLE schema_migrations")
-        cur.execute("ALTER TABLE cases DROP COLUMN amount_paid")
-    db.init_schema(DSN)
-    db.init_schema(DSN)
-    with psycopg2.connect(DSN) as conn, conn.cursor() as cur:
-        cur.execute("SELECT COUNT(*) FROM schema_migrations")
-        assert cur.fetchone()[0] == len(list(db.MIGRATIONS.glob("*.sql")))
-        cur.execute("SELECT amount_paid FROM cases LIMIT 1")
+def test_the_case_is_about_the_receiver_when_only_receiver_rules_fired(case_db):
+    gather = [{"rule_id": "GATHER_10", "typology": "GATHER", "weight": 0.3,
+               "description": "received from 52 senders", "evidence": {}}]
+    case_id = store.add_alert(alert("t1", rule_hits=gather))
+    assert store.get(case_id).party_id == "account:77_MULE_IN"
+
+
+def test_a_redelivered_event_changes_nothing(case_db, sql):
+    case_id = store.add_alert(alert("t1"))
+    before = store.get_row(case_id)
+    assert store.add_alert(alert("t1")) is None
+    assert store.get_row(case_id) == before
+    assert sql("SELECT count(*) FROM alerts") == [(1,)]
+
+
+def test_evidence_after_a_finished_case_opens_a_linked_one(case_db, sql):
+    first = store.add_alert(alert("t1"))
+    sql("UPDATE cases SET status = 'closed', outcome = 'false_positive', closed_at = NOW()")
+    second = store.add_alert(alert("t2"))
+    assert store.get(second).previous_case_id == first
+    assert store.get(first).outcome == "false_positive", "the old verdict stays"
+    assert store.add_alert(alert("t1")) is None, "a redelivery must not reopen it"
+
+
+def test_concurrent_alerts_never_open_two_cases(case_db, sql):
+    barrier, errors = threading.Barrier(8), []
+
+    def add(n):
+        try:
+            barrier.wait()
+            store.add_alert(alert(f"t{n}"))
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=add, args=(n,)) for n in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    assert sql("SELECT count(*), (SELECT count(*) FROM alerts) FROM cases") == [(1, 8)]
+
+
+def test_the_database_itself_refuses_a_second_open_case(case_db, sql):
+    store.add_alert(alert("t1"))
+    with pytest.raises(psycopg2.errors.UniqueViolation):
+        sql("INSERT INTO cases (case_id, party_id, risk_score, evidence_due_at,"
+            " evidence_due_reason, due_at, due_reason)"
+            " SELECT 'case_x', party_id, 1, NOW(), 'transfer', NOW(), 'transfer' FROM cases")
+
+
+def test_an_older_transfer_brings_the_deadline_forward(case_db):
+    now = datetime.now(timezone.utc)
+    case_id = store.add_alert(alert("t1", event_time=now.isoformat(), timestamp=now.isoformat()))
+    before = store.get(case_id).due_at
+    earlier = (now - timedelta(days=30)).isoformat()
+    store.add_alert(alert("t2", event_time=earlier, timestamp=now.isoformat()))
+    after = store.get(case_id)
+    assert after.due_at < before and after.due_reason == "detection"
+
+
+def test_an_account_with_two_owners_is_refused(case_db, tmp_path, sql):
+    path = customer_file(tmp_path, "66,A1,CUST1,Corporation #1", "066,A1,CUST2,Corporation #2")
+    with pytest.raises(ValueError, match="more than one owner"):
+        parties.load(path)
+    assert sql("SELECT count(*) FROM parties") == [(0,)]
+
+
+def test_loading_the_customer_file_later_waits_for_open_cases(case_db, tmp_path, sql):
+    case_id = store.add_alert(alert("t1", "066_A1"))
+    path = customer_file(tmp_path, "66,A1,CUST,Corporation #1", "66,A2,CUST,Corporation #1")
+
+    assert parties.load(path) == {"accounts": 2, "customers": 1, "waiting_for_open_cases": 1}
+    assert store.get(case_id).party_id == parties.owner_of("066_A1") == "account:66_A1"
+
+    sql("UPDATE cases SET status = 'closed'")
+    assert parties.load(path)["waiting_for_open_cases"] == 0
+    assert parties.owner_of("066_A1") == "CUST"
+    assert [case["case_id"] for case in parties.profile("CUST")["cases"]] == [case_id]
+
+
+def test_the_profile_shows_every_account_and_past_case(case_db, tmp_path):
+    parties.load(customer_file(tmp_path, "66,A1,CUST,Corporation #1", "70,B2,CUST,Corporation #1"))
+    case_id = store.add_alert(alert("t1", "066_A1"))
+    profile = parties.profile("CUST")
+    assert profile["accounts"] == ["66_A1", "70_B2"] and profile["name"] == "Corporation #1"
+    assert [case["case_id"] for case in profile["cases"]] == [case_id]
+    assert parties.profile("nobody") is None
+
+
+def test_only_verdicts_become_labels(case_db, sql):
+    for n, outcome in enumerate(("confirmed_laundering", "false_positive", "inconclusive",
+                                 "escalated")):
+        case_id = store.add_alert(alert(f"t{n}", f"1_A{n}"))
+        sql("UPDATE cases SET status = 'closed', outcome = %s, closed_at = NOW()"
+            " WHERE case_id = %s", outcome, case_id)
+    assert {a.transaction_id: o.value for a, o in store.labelled()} == {
+        "t0": "confirmed_laundering", "t1": "false_positive"}
+
+
+def test_an_old_database_is_upgraded_without_losing_a_verdict(case_db, sql, monkeypatch):
+    """Before migration 3 each flagged transfer was a case of its own."""
+    sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+    old = [m for m in sorted(store.MIGRATIONS.glob("*.sql")) if m.name < "0003"]
+    sql("CREATE TABLE schema_migrations (name TEXT PRIMARY KEY,"
+        " applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    for path in old:
+        sql(path.read_text().replace("%", "%%"))
+        sql("INSERT INTO schema_migrations (name) VALUES (%s)", path.name)
+    sql("CREATE TABLE case_vectors (case_id TEXT PRIMARY KEY REFERENCES cases(case_id))")
+    for n, (sender, status, outcome) in enumerate((
+            ("066_A", "open", None), ("66_A", "open", None),
+            ("066_A", "closed", "false_positive"), ("70_B", "closed", "confirmed_laundering"))):
+        sql("INSERT INTO cases (case_id, transaction_id, sender_node, receiver_node, decision,"
+            " risk_score, model_score, rule_score, decided_at, status, outcome)"
+            " VALUES (%s, %s, %s, '1_R', 'REVIEW', 0.9, 0.1, 0.2, NOW(), %s, %s)",
+            f"case_{n}", f"t{n}", sender, status, outcome)
+    sql("INSERT INTO case_vectors VALUES ('case_0')")
+
+    store.init_schema()
+    store.init_schema()
+
+    assert sql("SELECT party_id, status, outcome, count(*) FROM cases JOIN alerts USING (case_id)"
+               " GROUP BY case_id ORDER BY 1, 2") == [
+        ("account:66_A", "closed", "false_positive", 1), ("account:66_A", "new", None, 2),
+        ("account:70_B", "closed", "confirmed_laundering", 1)]
+    assert sql("SELECT alert_id FROM alert_vectors") == [("case_0",)]
+    assert store.add_alert(alert("t0", "066_A")) is None, "an old event redelivered"

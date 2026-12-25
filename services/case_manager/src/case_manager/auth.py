@@ -96,13 +96,3 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(_bea
         logger.info("rejected access token: %s", exc)
         raise HTTPException(401, "invalid or expired access token",
                             headers={"WWW-Authenticate": "Bearer"}) from exc
-
-
-def require(*roles: Role):
-    """A dependency that returns the caller if they hold any of the roles, else answers 403."""
-    def check(user: User = Depends(current_user)) -> User:
-        if not user.has(*roles):
-            raise HTTPException(403, "your role does not allow this")
-        return user
-
-    return check

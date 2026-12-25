@@ -326,17 +326,17 @@ Không cần từ ecommerce: `seller`, giỏ hàng, gói `tracking` đầy đủ
 
 ## 9. API còn thiếu
 
-`case_manager` hiện có: liệt kê, xem, đóng và hỏi case; lịch sử, đồ thị, vòng tiền và đường nối của tài khoản. **Chưa có xác thực.**
+`case_manager` đã có, đều cần đăng nhập: trang chủ theo vai, hàng đợi, toàn bộ vòng đời vụ việc, dòng thời gian, bằng chứng, điểm, nhật ký, yêu cầu thông tin, hồ sơ khách. Danh sách đầy đủ ở trang `/docs` của service.
+
+Ba điều giao diện cần biết:
+- Mỗi thao tác gửi kèm `version` đang thấy. Trả về 409 nghĩa là vụ việc vừa đổi: tải lại rồi cho người dùng xem lại.
+- `GET /v1/cases/{id}/scores` trả 409 cho tới khi điều tra viên gọi `:assess`.
+- Yêu cầu thông tin có câu chữ lộ vụ việc trả 422 kèm các từ vi phạm.
 
 | Cần thêm | Cho màn hình | Slice |
 |---|---|:---:|
-| `GET /v1/queues/{id}/cases`, `POST /v1/queues/{id}:claim-next` | Hàng đợi | 1 |
-| `POST /v1/cases/{id}:submit`, `:approve`, `:return`, `:snooze`, `:assign` | Case, hộp duyệt | 1 |
-| `GET /v1/cases/{id}/timeline`, `/evidence`, `/audit` | Case | 1 |
-| `GET /v1/parties/{id}` | Hồ sơ khách | 1 |
 | `POST /v1/rules/{id}/versions`, `:simulate`, `:activate` | Luật | 2 |
 | `POST /v1/cases/{id}/runs`, `GET /v1/runs/{id}/events`, `POST /v1/runs/{id}:cancel` | Trợ lý | 3 |
-| `POST /v1/cases/{id}/information-requests` | Yêu cầu thông tin | 1 |
 | `POST /v1/cases/{id}/reports`, `GET /v1/reports/{id}:export` | STR | 3 |
 | `POST /v1/reports/{id}:submit`, `:sign`, `:return`, `:supplement`, `:replace` | STR, phê duyệt | 3 |
 | `POST /v1/cases/{id}/questions` | Hỏi trong case | 3 |
@@ -348,7 +348,7 @@ Không cần từ ecommerce: `seller`, giỏ hàng, gói `tracking` đầy đủ
 | `GET /v1/coverage`, `GET /v1/estimates/missed` | Giám sát | 6 |
 | `POST /v1/data-questions` | Hỏi dữ liệu | 6 |
 
-Danh tính luôn lấy từ token. Trường `analyst` tự khai trong body phải bỏ (lỗi B7).
+Danh tính luôn lấy từ token, không nhận từ body.
 
 ---
 

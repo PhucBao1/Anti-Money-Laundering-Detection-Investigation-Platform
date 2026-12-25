@@ -1,15 +1,17 @@
-"""From a scored transfer to a closed case, through the running services.
+"""From a scored transfer to a filed report, through the running services.
 
     make up-core && make e2e
 """
 import pytest
 
-from tests.e2e.platform_client import (CASES_URL, SCORING_URL, call, case_for, decide, is_ready,
-                                       sign_in, transfer, wait_for)
+from tests.e2e.platform_client import (CASES_URL, SCORING_URL, call, case_for, decide, evidence,
+                                       is_ready, sign_in, transfer, wait_for)
 from tests.e2e.test_golden_path import MULE_RECEIVER, MULE_SENDER, seeded_mule  # noqa: F401
 
 pytestmark = pytest.mark.skipif(
     not is_ready(SCORING_URL, CASES_URL), reason="platform not up; run `make up-core`")
+
+INVESTIGATOR = "lan.investigator"
 
 
 @pytest.fixture(scope="module")
@@ -18,35 +20,61 @@ def decision():
 
 
 @pytest.fixture(scope="module")
-def investigator():
-    return sign_in("lan.investigator")
+def case_id(decision):
+    headers = sign_in(INVESTIGATOR)
+    return wait_for(lambda: case_for(decision["transaction_id"], headers))
 
 
-@pytest.fixture(scope="module")
-def case(decision, investigator):
-    return wait_for(lambda: case_for(decision["transaction_id"], investigator))
+def get(path: str, username: str) -> tuple[int, dict]:
+    return call(f"{CASES_URL}/api/v1{path}", headers=sign_in(username))
 
 
-def test_the_case_carries_what_the_model_saw(decision, case):
-    assert decision["decision"] in {"REVIEW", "BLOCK"}
-    assert case["decision"] == decision["decision"]
-    for score in ("model_score", "rule_score", "model_risk"):
-        assert case[score] == pytest.approx(decision["scores"][score])
-    assert case["amount_paid"] == 175_000.0 and case["pay_currency"] == "US Dollar"
-    assert case["rule_hits"] and case["top_features"] and case["event_time"]
+def test_the_evidence_is_what_was_scored(decision, case_id):
+    alert, = [a for a in evidence(case_id, sign_in(INVESTIGATOR))
+              if a["transaction_id"] == decision["transaction_id"]]
+    assert alert["amount_paid"] == 175_000.0 and alert["pay_currency"] == "US Dollar"
+    assert alert["rule_hits"] and alert["event_time"]
 
 
-def test_nobody_reads_the_case_without_the_right_role(case):
-    url = f"{CASES_URL}/api/v1/cases/{case['case_id']}"
-    assert call(url)[0] == 401
-    assert call(url, headers=sign_in("vy.fraud"))[0] == 403
+def test_nobody_reads_the_case_without_the_right_role(case_id):
+    assert call(f"{CASES_URL}/api/v1/cases/{case_id}")[0] == 401
+    assert get(f"/cases/{case_id}", "vy.fraud")[0] == 403
 
 
-def test_the_investigator_who_signed_in_is_the_one_recorded(case, investigator):
-    url = f"{CASES_URL}/api/v1/cases/{case['case_id']}/close"
-    verdict = {"outcome": "confirmed_laundering", "notes": "end-to-end test"}
+def test_from_the_queue_to_a_filed_report(decision, case_id):
+    """Four people, each with their own token, take the case to the end."""
+    tokens = {}
 
-    assert call(url, verdict, sign_in("son.auditor"))[0] == 403
-    status, closed = call(url, verdict, investigator)
-    assert status == 200 and closed["assignee"] == "lan.investigator"
-    assert call(url, verdict, investigator)[0] == 409
+    def act(actor: str, action: str, **body) -> tuple[int, dict]:
+        headers = tokens.setdefault(actor, sign_in(actor))
+        version = call(f"{CASES_URL}/api/v1/cases/{case_id}", headers=headers)[1]["version"]
+        return call(f"{CASES_URL}/api/v1/cases/{case_id}{action}", {"version": version, **body},
+                    headers)
+
+    def step(*args, **body) -> dict:
+        status, answer = act(*args, **body)
+        assert status == 200, answer
+        return answer
+
+    get("/home", INVESTIGATOR)                      # signing in makes them assignable
+    step("thu.manager", ":assign", username=INVESTIGATOR)
+
+    assert get(f"/cases/{case_id}/scores", INVESTIGATOR)[0] == 409
+    step(INVESTIGATOR, ":assess", leaning="suspicious", reason="paid dozens of new accounts")
+    _, alerts = get(f"/cases/{case_id}/scores", INVESTIGATOR)
+    assert any(alert["model_score"] == pytest.approx(decision["scores"]["model_score"])
+               and alert["top_features"] for alert in alerts)
+
+    step(INVESTIGATOR, ":conclude", conclusion="suspicious", reason="no business reason")
+    step(INVESTIGATOR, ":submit", summary="end-to-end test")
+    assert act(INVESTIGATOR, ":approve")[0] == 403
+    step("hoa.controller", ":approve")
+    step("quang.legal", ":approve")
+    filed = step(INVESTIGATOR, ":file", confirmation_code="E2E-1")
+
+    assert (filed["status"], filed["outcome"]) == ("filed", "escalated")
+    assert [filed["drafter"], filed["controller"], filed["signer"]] == [
+        INVESTIGATOR, "hoa.controller", "quang.legal"]
+    _, log = get(f"/cases/{case_id}/audit", "son.auditor")
+    assert [e["actor"] for e in log if e["result"] == "denied" and e["action"] == "approve"] == [
+        INVESTIGATOR]

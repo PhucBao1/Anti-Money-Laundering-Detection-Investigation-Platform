@@ -4,6 +4,54 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Mở PR và lần chạy CI đầu tiên
+
+**Đã làm**
+- Push `dev` và ba nhánh, mở ba PR nối tiếp nhau.
+- Sửa job Flink: thiếu thư viện, và một test chỉ đúng với Flink 2.x.
+
+**Phát hiện**
+- Các lần chạy test Flink trên máy ghi ở dưới dùng Flink 2.2.0, không phải 1.19.1 của hệ thống. Đã chạy lại bằng 1.19.1: 38/38 đạt sau khi sửa một phép so thời gian.
+- Job chấm AI chưa từng chạy trước đây. `qwen2.5:3b` không đạt: tóm tắt một vụ có vòng tiền mà không nêu tài khoản nào trong vòng, và có lần gán sai kiểu rửa tiền. Chưa sửa, không nới cổng kiểm. AI đang tắt mặc định; để cho bước 4.
+
+---
+
+## 2026-12-25 · Đêm, bước 3: hàng đợi và vụ việc (backend)
+
+**Đã làm** (US-1.1, 1.4, 1.5, 1.6, 1.10 đến 1.15; chưa có giao diện)
+- Tách hai khái niệm: **cảnh báo** là một giao dịch bị gắn cờ, **vụ việc** gom mọi cảnh báo đang mở của một khách.
+- `make parties` nạp file khách của ngân hàng. Tài khoản lạ có khách tạm; vụ việc đã xong theo tài khoản về khách thật khi nạp file.
+- Vòng đời: nhận việc, nhận định, kết luận, nộp, kiểm soát duyệt, đại diện pháp luật ký, ghi mã xác nhận. Hệ thống không tự gửi báo cáo đi đâu.
+- Hạn theo ngày làm việc Việt Nam và mốc 24 giờ. Lịch nghỉ nằm ở `case_manager/data/working_days_vn.json`.
+- Nhật ký ghi mọi lần xem, sửa và bị từ chối. Database chặn sửa và xóa.
+- Điều tra viên phải ghi nhận định trước rồi mới mở được điểm model và bản viết của AI.
+- Mỗi ngày chọn ngẫu nhiên 5 khách dưới ngưỡng, lưu xác suất được chọn, không cho người điều tra biết.
+
+**Quyết định**
+- Vụ việc nói về người gửi, trừ khi chỉ có luật phía nhận (GATHER) báo.
+- Hàng đợi xếp theo hạn trước, điểm chỉ để phân định khi trùng hạn.
+- Giao dịch bị phát hiện khi đã quá hạn thì còn một ngày làm việc kể từ lúc phát hiện.
+- Báo cáo đã nộp chưa được tính là nhãn "rửa tiền" để train: nộp là nghi ngờ, chưa phải xác nhận.
+- Đường dẫn cũ `GET /cases` và `POST /cases/{id}/close` bị bỏ.
+
+**Phát hiện, đã sửa**
+- Mã ngân hàng ghi khác nhau giữa hai file (`020` và `20`), ghép thẳng thì không khớp dòng nào. Bỏ số 0 ở đầu thì khớp hết.
+- API lịch sử tài khoản trả cả cột `is_laundering`, tức là lộ đáp án của bộ dữ liệu cho người điều tra. Đã bỏ.
+
+**Kiểm tra**
+- File thật: 2.087.786 tài khoản về 668.138 khách, không tài khoản nào có hai chủ. Quét 31.898.238 giao dịch: không tài khoản nào thiếu khách.
+- 608 test nhanh đạt, 23 bỏ qua (cần dịch vụ khác chạy). Spark 30/30, Flink 38/38. Test vụ việc chạy trên Postgres thật, gồm 8 luồng cùng thêm cảnh báo và 6 người cùng nhận việc.
+- Nâng cấp database kiểu cũ (dữ liệu dựng trong test): không mất kết luận nào.
+- `make e2e` 7/7: bốn người đăng nhập Keycloak đưa một vụ việc từ hàng đợi tới lúc nộp. `make e2e-outages` 5/5.
+
+**Còn lại**
+- Chưa chạy lại test có Flink trên hệ thống thật: máy không đủ RAM khi project khác đang chạy.
+- Ở production, tài khoản database của service nên chỉ có quyền thêm vào `audit_events`. Hiện nó là chủ bảng nên về lý có thể gỡ trigger.
+- Bộ lọc câu chữ lộ vụ việc là danh sách từ, không bắt được cách nói vòng.
+- Các câu cần chủ repo quyết: xem [plan đêm nay](plans/2026-12-25-dem-nay.md#cần-bạn-quyết).
+
+---
+
 ## 2026-12-25 · Đêm, bước 2: sắp lại cấu trúc
 
 **Đã làm**

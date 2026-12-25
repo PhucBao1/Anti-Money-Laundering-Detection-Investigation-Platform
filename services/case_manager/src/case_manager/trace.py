@@ -29,7 +29,7 @@ INVESTIGATION_LATENCY = Histogram("llm_investigation_seconds", "End-to-end inves
 DDL = """
 CREATE TABLE IF NOT EXISTS llm_traces (
     trace_id      BIGSERIAL PRIMARY KEY,
-    case_id       TEXT NOT NULL,
+    alert_id       TEXT NOT NULL,
     model         TEXT NOT NULL,
     prompt_version TEXT NOT NULL,
     attempts      INT NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS llm_traces (
     latency_ms    INT NOT NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS llm_traces_case ON llm_traces (case_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS llm_traces_alert ON llm_traces (alert_id, created_at DESC);
 """
 
 
@@ -56,13 +56,13 @@ def init_schema(dsn: str | None = None) -> None:
 class Trace:
     """Time one investigation and record it, even if it raises.
 
-        with Trace(case_id, model=MODEL) as t:
+        with Trace(alert_id, model=MODEL) as t:
             ...
             t.record(attempts=2, grounded=True, rejections=[])
     """
 
-    def __init__(self, case_id: str, model: str):
-        self.case_id = case_id
+    def __init__(self, alert_id: str, model: str):
+        self.alert_id = alert_id
         self.model = model
         self.attempts = 0
         self.grounded = False
@@ -89,20 +89,20 @@ class Trace:
         if outcome == "ungrounded":
             LLM_UNGROUNDED.inc()
 
-        row = {"case_id": self.case_id, "model": self.model, "prompt_version": PROMPT_VERSION,
+        row = {"alert_id": self.alert_id, "model": self.model, "prompt_version": PROMPT_VERSION,
                "attempts": self.attempts, "grounded": self.grounded,
                "rejections": self.rejections, "latency_ms": latency_ms}
         try:
             with connect() as conn, conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO llm_traces "
-                    "(case_id, model, prompt_version, attempts, grounded, rejections, latency_ms) "
-                    "VALUES (%(case_id)s, %(model)s, %(prompt_version)s, %(attempts)s, "
+                    "(alert_id, model, prompt_version, attempts, grounded, rejections, latency_ms) "
+                    "VALUES (%(alert_id)s, %(model)s, %(prompt_version)s, %(attempts)s, "
                     "%(grounded)s, %(rejections)s, %(latency_ms)s)",
                     {**row, "rejections": json.dumps(self.rejections)})
                 conn.commit()
         except Exception:
             # A failed trace write must not fail the investigation.
-            logger.info("trace for %s (not persisted): %s", self.case_id, json.dumps(row))
+            logger.info("trace for %s (not persisted): %s", self.alert_id, json.dumps(row))
 
         return False        # do not suppress an exception from the investigation

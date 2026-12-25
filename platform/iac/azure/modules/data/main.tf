@@ -3,7 +3,7 @@
 # lakehouse). All at the cheapest tier that still measures — this is a demo, not a fleet.
 
 # ==================================================================================================
-# POSTGRES FLEXIBLE SERVER  —  cases + case_vectors + regulatory_chunks (pgvector)
+# POSTGRES FLEXIBLE SERVER  —  cases + alert_vectors + regulatory_chunks (pgvector)
 # ==================================================================================================
 # The same schema the local demo proved against, on a managed server. The one Azure-specific step is
 # ALLOWLISTING the vector extension: on Flexible Server `CREATE EXTENSION vector` fails unless the

@@ -71,12 +71,20 @@ def wait_for(check, timeout: float = 60, interval: float = 1):
         time.sleep(interval)
 
 
-def case_for(transaction_id: str, headers: dict) -> dict | None:
-    for status in ("open", "in_review", "closed"):
-        code, cases = call(f"{CASES_URL}/api/v1/cases?status={status}&limit=500", headers=headers)
-        assert code not in (401, 403), f"the case API refused the caller: {code}"
-        if code == 200:
-            for case in cases:
-                if case["transaction_id"] == transaction_id:
-                    return case
+def case_for(transaction_id: str, headers: dict) -> str | None:
+    """Return the id of the open case holding the transfer."""
+    code, cases = call(f"{CASES_URL}/api/v1/queues/open/cases?limit=500", headers=headers)
+    assert code not in (401, 403), f"the case API refused the caller: {code}"
+    if code != 200:
+        return None
+    for case in cases:
+        _, alerts = call(f"{CASES_URL}/api/v1/cases/{case['case_id']}/evidence", headers=headers)
+        if any(alert["transaction_id"] == transaction_id for alert in alerts):
+            return case["case_id"]
     return None
+
+
+def evidence(case_id: str, headers: dict) -> list[dict]:
+    status, alerts = call(f"{CASES_URL}/api/v1/cases/{case_id}/evidence", headers=headers)
+    assert status == 200, alerts
+    return alerts

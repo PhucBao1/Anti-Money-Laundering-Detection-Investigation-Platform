@@ -70,7 +70,7 @@ def test_oversize_text_splits_and_small_text_does_not():
 
 # ---- retrieval: the typology filter and graceful degradation --------------------------------------
 
-RING_PACK = {"case_id": "x", "decision": "REVIEW",
+RING_PACK = {"alert_id": "x", "decision": "REVIEW",
              "rules": [{"typology": "SCATTER"}], "ring": {"hops": 12}}
 
 
@@ -80,7 +80,7 @@ def test_case_typologies_adds_cycle_for_a_ring_and_carries_the_rules():
 
 
 def test_a_case_with_no_typology_has_nothing_to_cite():
-    plain = {"case_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
+    plain = {"alert_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
     assert regulatory.case_typologies(plain) == []
 
 
@@ -88,7 +88,7 @@ def test_retrieval_returns_nothing_and_never_embeds_when_there_is_no_typology(mo
     # No typology -> no query at all. If _embed were called it would explode; it must not be.
     monkeypatch.setattr(regulatory, "_embed",
                         lambda t: (_ for _ in ()).throw(AssertionError("must not embed")))
-    plain = {"case_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
+    plain = {"alert_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
     assert regulatory.relevant_indicators(plain) == []
 
 

@@ -1,14 +1,15 @@
-"""Investigation API: the case queue, analyst verdicts, account history and money-flow graph.
+"""Investigation API: queues, cases from review to a filed report, customers and money flow.
 
-Every route needs a Keycloak access token and an AML role. Closing a case records the caller's
-verdict, which is the label for future training.
+Every route needs a Keycloak access token and an AML role, and every view and change is recorded
+in the audit log. Rules about who may do what live in workflow.py and views.py.
 """
 from __future__ import annotations
 
 import logging
 import os
 from contextlib import asynccontextmanager
-from typing import Optional
+from datetime import datetime
+from typing import Literal, Optional
 
 import psycopg2
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -17,9 +18,9 @@ from prometheus_client import make_asgi_app
 from pydantic import BaseModel, ConfigDict
 
 from fincrime_core.observability.tracing import setup_tracing
-from fincrime_core.contracts.case import Case, CaseOutcome, CaseStatus
-from case_manager import auth, lakehouse, qa, store
-from case_manager.auth import AML_READERS, Role, User, require
+from fincrime_core.contracts.case import Case
+from case_manager import auth, audit, lakehouse, parties, qa, staff, store, views, workflow
+from case_manager.auth import AML_READERS, Role, User
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,26 @@ async def lifespan(_: FastAPI):
 app = FastAPI(lifespan=lifespan,
               title="Investigation API",
               description="Cases, account history, and the money-flow graph around them.")
-router = APIRouter(prefix="/api/v1", dependencies=[Depends(require(*AML_READERS))])
+
+
+def allowed(*roles: Role):
+    """A dependency that returns the caller, or answers 403 and records the refusal."""
+    def check(request: Request, user: User = Depends(auth.current_user)) -> User:
+        if not user.has(*roles):
+            audit.record_now(user, request.scope["route"].name, result="denied",
+                             case_id=request.path_params.get("case_id"), why="role")
+            raise HTTPException(403, "your role does not allow this")
+        return user
+
+    return check
+
+
+def reader(user: User = Depends(allowed(*AML_READERS))) -> User:
+    staff.remember(user)
+    return user
+
+
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(reader)])
 
 setup_tracing(app, service_name="fraud-case-manager")
 
@@ -52,16 +72,67 @@ def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResp
                         headers={"Retry-After": "5"})
 
 
-class CloseRequest(BaseModel):
-    # Rejects `analyst`, which callers used to send: the actor comes from the token.
+@app.exception_handler(workflow.Refused)
+def action_refused(_: Request, refusal: workflow.Refused) -> JSONResponse:
+    return JSONResponse({"detail": str(refusal)}, status_code=refusal.status)
+
+
+class Body(BaseModel):
+    # Rejects fields such as `analyst`: the actor comes from the token.
     model_config = ConfigDict(extra="forbid")
 
-    outcome: CaseOutcome
-    notes: Optional[str] = None
+
+class Change(Body):
+    # The version the caller was looking at. A stale one gets 409.
+    version: int
 
 
-class AskRequest(BaseModel):
+class Assign(Change):
+    username: str
+
+
+class Assessment(Change):
+    leaning: Literal["suspicious", "not_suspicious", "unsure"]
+    reason: str
+
+
+class Conclusion(Change):
+    conclusion: Literal["suspicious", "not_suspicious", "inconclusive"]
+    reason: str
+    crime_signs: bool = False
+
+
+class Submission(Change):
+    summary: str
+
+
+class Return(Change):
+    reason: str
+
+
+class Filing(Change):
+    confirmation_code: str
+
+
+class Snooze(Change):
+    until: datetime
+    reason: str
+
+
+class BranchQuestion(Change):
+    recipient: str
     question: str
+    due_at: datetime
+
+
+class BranchAnswer(Body):
+    answer: str
+
+
+class Question(Body):
+    question: str
+    # Defaults to the case's highest-risk alert.
+    alert_id: Optional[str] = None
 
 
 @app.get("/health")
@@ -72,87 +143,226 @@ def health():
 @app.get("/ready")
 def ready():
     try:
-        store.queue(limit=1)
+        store.ping()
         return {"status": "READY"}
     except Exception as exc:
         logger.warning("not ready: %s", exc)
         raise HTTPException(status_code=503, detail="case store unreachable") from exc
 
 
-@router.get("/cases", response_model=list[Case])
-def list_cases(status: CaseStatus = CaseStatus.OPEN,
-               limit: int = Query(50, le=500)):
-    """Return cases with the given status, highest risk first."""
-    return store.queue(limit=limit, status=status)
-
-
-@router.get("/cases/{case_id}", response_model=Case)
-def get_case(case_id: str):
-    """Return one case with the evidence behind its decision.
-
-    Includes the feature snapshot, SHAP contributions, and each rule with the values that fired it.
-    """
-    case = store.get(case_id)
-    if case is None:
+def _load(case_id: str) -> dict:
+    row = store.get_row(case_id)
+    if row is None:
         raise HTTPException(status_code=404, detail=f"no case {case_id}")
-    return case
+    return row
 
 
-@router.post("/cases/{case_id}/close", response_model=Case)
-def close_case(case_id: str, request: CloseRequest,
-               user: User = Depends(require(Role.INVESTIGATOR))):
-    """Record an analyst's verdict and close the case.
+def _viewed(user: User, action: str, row: dict, **detail) -> None:
+    # Before the answer leaves: a view that cannot be recorded does not happen.
+    audit.record_now(user, action, case_id=row["case_id"], party_id=row["party_id"], **detail)
 
-    A closed case cannot be changed: closing it again returns 409.
+
+@router.get("/home")
+def home(user: User = Depends(reader)):
+    """Return the work waiting for the caller, by role."""
+    return views.home(user)
+
+
+@router.get("/queues/{queue_id}/cases")
+def list_queue(queue_id: str, limit: int = Query(50, ge=1, le=500), user: User = Depends(reader)):
+    """Return a queue, nearest legal deadline first."""
+    if queue_id not in views.QUEUES:
+        raise HTTPException(404, f"no queue {queue_id}; there are {', '.join(views.QUEUES)}")
+    audit.record_now(user, "view_queue", queue=queue_id)
+    return views.queue(queue_id, user, limit)
+
+
+@router.post("/queues/unassigned:claim-next", response_model=Optional[Case])
+def claim_next(user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Take the most urgent case nobody has. Returns null when there is none."""
+    return workflow.claim_next(user)
+
+
+@router.get("/cases/{case_id}")
+def get_case(case_id: str, user: User = Depends(reader)):
+    """Return a case. Its scores are separate: see `/scores`."""
+    row = _load(case_id)
+    _viewed(user, "view", row)
+    return views.case_detail(row, user)
+
+
+@router.get("/cases/{case_id}/evidence")
+def get_evidence(case_id: str, user: User = Depends(reader)):
+    """Return the transfers, the rules with the values that fired them, and any ring."""
+    _viewed(user, "view_evidence", _load(case_id))
+    return views.evidence(case_id)
+
+
+@router.get("/cases/{case_id}/scores")
+def get_scores(case_id: str, user: User = Depends(reader)):
+    """Return the scores, what drove them and the AI write-up.
+
+    An investigator gets 409 until they have recorded their own assessment.
     """
-    case = store.close(case_id, request.outcome, user.username, request.notes)
-    if case is None:
-        existing = store.get(case_id)
-        if existing is None:
-            raise HTTPException(status_code=404, detail=f"no case {case_id}")
-        raise HTTPException(
-            status_code=409,
-            detail=f"{case_id} was already closed as '{existing.outcome}' by "
-                   f"{existing.assignee}; a verdict is not editable")
-    return case
+    row = _load(case_id)
+    _require_scores(row, user, "view_scores")
+    _viewed(user, "view_scores", row)
+    return views.scores(row, user)
+
+
+def _require_scores(row: dict, user: User, action: str) -> None:
+    if not views.may_see_scores(row, user):
+        audit.record_now(user, action, case_id=row["case_id"], party_id=row["party_id"],
+                         result="denied", why="no assessment yet")
+        raise HTTPException(409, "record your own assessment first")
+
+
+@router.get("/cases/{case_id}/timeline")
+def get_timeline(case_id: str, user: User = Depends(reader)):
+    """Return the transfers and the steps taken, oldest first."""
+    _viewed(user, "view_timeline", _load(case_id))
+    return views.timeline(case_id)
+
+
+@router.get("/cases/{case_id}/audit")
+def get_audit(case_id: str, user: User = Depends(allowed(
+        Role.INVESTIGATOR, Role.CONTROLLER, Role.LEGAL_REPRESENTATIVE, Role.AUDITOR))):
+    """Return everything recorded about the case, newest first. Investigators: own cases only."""
+    row = _load(case_id)
+    others = user.has(Role.CONTROLLER, Role.LEGAL_REPRESENTATIVE, Role.AUDITOR)
+    if not others and row["assignee_id"] != user.id:
+        audit.record_now(user, "view_audit", case_id=case_id, result="denied",
+                         why="not the assignee")
+        raise HTTPException(403, "you can only read the log of your own cases")
+    _viewed(user, "view_audit", row)
+    return audit.of_case(case_id)
+
+
+@router.post("/cases/{case_id}:assign", response_model=Case)
+def assign(case_id: str, body: Assign, user: User = Depends(allowed(Role.DETECTION_MANAGER))):
+    """Give the case to an investigator."""
+    return workflow.assign(case_id, body.version, body.username, user)
+
+
+@router.post("/cases/{case_id}:assess", response_model=Case)
+def assess(case_id: str, body: Assessment, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Record what the evidence alone suggests. Final, and opens the scores to the caller."""
+    return workflow.assess(case_id, body.version, body.leaning, body.reason, user)
+
+
+@router.post("/cases/{case_id}:conclude", response_model=Case)
+def conclude(case_id: str, body: Conclusion, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Close the case, or start a report. Signs of a crime start a 24-hour clock."""
+    return workflow.conclude(case_id, body.version, body.conclusion, body.reason,
+                             body.crime_signs, user)
+
+
+@router.post("/cases/{case_id}:submit", response_model=Case)
+def submit(case_id: str, body: Submission, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Send the report to the controller."""
+    return workflow.submit(case_id, body.version, body.summary, user)
+
+
+# The role depends on the step, and a refused attempt is recorded, so workflow.py checks it.
+@router.post("/cases/{case_id}:approve", response_model=Case)
+def approve(case_id: str, body: Change, user: User = Depends(reader)):
+    """Sign as controller, or as legal representative after the controller."""
+    return workflow.approve(case_id, body.version, user)
+
+
+@router.post("/cases/{case_id}:return", response_model=Case)
+def send_back(case_id: str, body: Return, user: User = Depends(reader)):
+    """Send the report back to its author with a reason."""
+    return workflow.send_back(case_id, body.version, body.reason, user)
+
+
+@router.post("/cases/{case_id}:file", response_model=Case)
+def file_report(case_id: str, body: Filing, user: User = Depends(
+        allowed(Role.INVESTIGATOR, Role.LEGAL_REPRESENTATIVE))):
+    """Record the confirmation code after sending the report through the official channel."""
+    return workflow.file_report(case_id, body.version, body.confirmation_code, user)
+
+
+@router.post("/cases/{case_id}:snooze", response_model=Case)
+def snooze(case_id: str, body: Snooze, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Put the case aside, never past its deadline."""
+    return workflow.snooze(case_id, body.version, body.until, body.reason, user)
+
+
+@router.post("/cases/{case_id}:resume", response_model=Case)
+def resume(case_id: str, body: Change, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    return workflow.resume(case_id, body.version, user)
+
+
+@router.post("/cases/{case_id}/information-requests", status_code=201)
+def ask_branch(case_id: str, body: BranchQuestion,
+               user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Ask a branch. Answers 422, naming the words, if the text could reveal the case."""
+    return workflow.ask_branch(case_id, body.version, body.recipient, body.question,
+                               body.due_at, user)
+
+
+@router.post("/cases/{case_id}/information-requests/{request_id}:answer")
+def answer_request(case_id: str, request_id: str, body: BranchAnswer,
+                   user: User = Depends(allowed(Role.INVESTIGATOR))):
+    return workflow.record_answer(case_id, request_id, body.answer, user)
 
 
 @router.post("/cases/{case_id}/ask")
-def ask_case(case_id: str, request: AskRequest,
-             _: User = Depends(require(Role.INVESTIGATOR, Role.CONTROLLER,
-                                       Role.LEGAL_REPRESENTATIVE))):
-    """Answer a question about one case, using only that case's evidence.
+def ask_case(case_id: str, request: Question,
+             user: User = Depends(allowed(Role.INVESTIGATOR, Role.CONTROLLER,
+                                          Role.LEGAL_REPRESENTATIVE))):
+    """Answer a question about one alert of the case, using only its evidence.
 
     Synchronous. Expect 30 seconds to 3 minutes when the model runs on CPU.
     If no grounded answer is found, returns a refusal with `grounded: false`.
     """
-    case = store.get(case_id)
-    if case is None:
-        raise HTTPException(status_code=404, detail=f"no case {case_id}")
-    return qa.ask(case, request.question)
+    row = _load(case_id)
+    # The evidence given to the model includes the scores, so its answer can repeat them.
+    _require_scores(row, user, "ask")
+    alerts = store.alerts_of(case_id)
+    if request.alert_id:
+        alerts = [alert for alert in alerts if alert.alert_id == request.alert_id]
+        if not alerts:
+            raise HTTPException(404, f"no alert {request.alert_id} in {case_id}")
+    _viewed(user, "ask", row, question=request.question, alert_id=alerts[0].alert_id)
+    return qa.ask(alerts[0], request.question)
+
+
+@router.get("/parties/{party_id}")
+def get_party(party_id: str, user: User = Depends(reader)):
+    """Return a customer: name, every account, and their cases, newest first."""
+    party = parties.profile(party_id)
+    if party is None:
+        raise HTTPException(404, f"no customer {party_id}")
+    audit.record_now(user, "view_party", party_id=party_id)
+    return party
 
 
 @router.get("/accounts/{node}/history")
-def account_history(node: str, limit: int = Query(100, le=1000)):
+def account_history(node: str, limit: int = Query(100, le=1000),
+                    user: User = Depends(reader)):
     """Return an account's transfers, newest first, with totals sent and received."""
+    audit.record_now(user, "view_account", account=node)
     return lakehouse.account_history(node, limit=limit)
 
 
 @router.get("/accounts/{node}/graph")
 def account_graph(node: str, hops: int = Query(1, ge=1, le=2),
-                  limit: int = Query(200, le=1000)):
+                  limit: int = Query(200, le=1000), user: User = Depends(reader)):
     """Return the transfers around an account, up to 2 hops away.
 
     Limited to 2 hops because a hub account's 3-hop neighbourhood covers most of the data.
     Use `/rings` to find money that returns to the account.
     """
+    audit.record_now(user, "view_graph", account=node)
     return lakehouse.neighbourhood(node, hops=hops, limit=limit)
 
 
 @router.get("/accounts/{node}/rings")
 def account_rings(node: str,
                   max_hops: int = Query(6, ge=2, le=8),
-                  window_days: int = Query(7, ge=1, le=30)):
+                  window_days: int = Query(7, ge=1, le=30), user: User = Depends(reader)):
     """Return rings and layering chains that pass through the account.
 
     Rings are ordered by the share of money that came back. A ring is evidence, not proof:
@@ -160,17 +370,20 @@ def account_rings(node: str,
     """
     from case_manager import graph
 
+    audit.record_now(user, "view_rings", account=node)
     return graph.ring_summary(node, max_hops=max_hops, window_days=window_days)
 
 
 @router.get("/accounts/{source}/path-to/{target}")
-def path_between(source: str, target: str, max_hops: int = Query(8, ge=1, le=8)):
+def path_between(source: str, target: str, max_hops: int = Query(8, ge=1, le=8),
+                 user: User = Depends(reader)):
     """Return the shortest path of transfers from one account to another.
 
     Returns no path if the hops of the shortest one are not in time order.
     """
     from case_manager import graph
 
+    audit.record_now(user, "view_path", account=source, target=target)
     return {"source": source, "target": target,
             "paths": graph.shortest_path_between(source, target, max_hops)}
 
