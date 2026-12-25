@@ -110,6 +110,11 @@ export function reasonLines(reasons: Reason[]): string[] {
   });
 }
 
+export const REPORT_PART: Record<string, string> = {
+  clauses: "dấu hiệu theo luật (IV.1)", completed: "giao dịch đã xong hay chưa (IV.2)",
+  description: "mô tả sự việc (IV.3)", grounds: "cơ sở nghi ngờ (IV.4)",
+};
+
 const PROBLEMS: Record<string, string> = {
   stale: "Vụ việc vừa được người khác thay đổi. Tải lại để xem bản mới; phần bạn đang viết vẫn giữ nguyên.",
   wrong_step: "Vụ việc đã sang bước khác nên không làm được việc này nữa.",
@@ -127,6 +132,9 @@ const PROBLEMS: Record<string, string> = {
   already_answered: "Câu hỏi này đã có trả lời.",
   unavailable: "Hệ thống vụ việc tạm thời không trả lời. Thử lại sau ít phút.",
   no_transfers: "Chưa tra được lịch sử giao dịch. Bạn vẫn kết luận được bằng các giao dịch trong vụ việc.",
+  report_incomplete: "Báo cáo còn thiếu phần bắt buộc.",
+  assistant_off: "Trợ lý AI đang tắt.",
+  assistant_busy: "Trợ lý đang làm việc này rồi. Đợi một chút.",
   own_rules: "Bạn đã tham gia sửa bản luật này nên phải để quản lý khác duyệt.",
   simulate_again: "Bản luật đang bật vừa đổi, nên kết quả chạy thử không còn đúng. Chạy thử lại.",
   no_change: "Bản này giống hệt bản đang bật.",
@@ -138,6 +146,9 @@ const PROBLEMS: Record<string, string> = {
 export function problemText(problem: Pick<Problem, "code"> & { words?: string[] }): string {
   if (problem.code === "reveals_case") {
     return `Câu này có thể làm lộ việc điều tra. Bỏ hoặc đổi các từ: ${(problem.words ?? []).join(", ")}.`;
+  }
+  if (problem.code === "report_incomplete") {
+    return `Báo cáo còn thiếu: ${(problem.words ?? []).map((part) => REPORT_PART[part] ?? part).join("; ")}.`;
   }
   return PROBLEMS[problem.code] ?? "Không làm được. Thử lại, nếu vẫn lỗi thì báo quản trị.";
 }
@@ -152,7 +163,9 @@ const ACTIONS: Record<string, string> = {
   view_graph: "Xem dòng tiền", view_queue: "Xem hàng đợi", reveal_account: "Mở số tài khoản",
   transfer: "Giao dịch bị cảnh báo", rules_draft: "Tạo bản luật nháp", rules_edit: "Sửa luật",
   rules_simulate: "Chạy thử luật", rules_submit: "Gửi duyệt luật", rules_approve: "Duyệt luật",
-  rules_return: "Trả lại bản luật", rules_discard: "Bỏ bản luật nháp",
+  rules_return: "Trả lại bản luật", save_report: "Lưu báo cáo", view_report: "Xem báo cáo",
+  view_assistant: "Xem phần AI viết", assistant_brief: "Nhờ AI cân nhắc vụ việc", assistant_question: "Hỏi trợ lý AI",
+  assistant_report: "Nhờ AI viết nháp báo cáo", assistant_stop: "Dừng trợ lý AI", rules_discard: "Bỏ bản luật nháp",
 };
 
 export function actionText(action: string): string {
@@ -172,6 +185,7 @@ export function detailText(entry: Pick<AuditEvent, "detail"> | Pick<TimelineEntr
   if (detail.leaning || detail.conclusion) parts.push(LEANING[text("leaning") || text("conclusion")] ?? "");
   if (detail.crime_signs === true) parts.push("có dấu hiệu tội phạm");
   if (detail.assignee) parts.push(`giao cho ${text("assignee")}`);
+  if (detail.question) parts.push(text("question"));
   if (detail.recipient) parts.push(`gửi ${text("recipient")}`);
   if (detail.reason) parts.push(text("reason"));
   if (detail.confirmation_code) parts.push(`mã ${text("confirmation_code")}`);

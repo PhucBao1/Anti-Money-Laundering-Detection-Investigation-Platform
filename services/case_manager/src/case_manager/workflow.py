@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 import psycopg2.extras
 
 from fincrime_core.contracts.case import Case, CaseOutcome, CaseStatus as S
-from case_manager import audit, deadlines, tipping_off
+from case_manager import audit, deadlines, llm, tipping_off
 from case_manager.auth import Role, User
 from case_manager.store import connect
 
@@ -56,6 +56,8 @@ class _Change:
         self.cur, self.user, self.action, self.row = cur, user, action, row
         self.case = Case(**row)
         self.detail: dict = {}
+        # For an action that leaves the case as it was on everybody's screen.
+        self.keep_version = False
 
     def require_status(self, *allowed: S) -> None:
         if self.case.status not in allowed:
@@ -96,7 +98,7 @@ class _Change:
 
 
 @contextmanager
-def _change(case_id: str, version: int | None, user: User, action: str, dsn: str = None):
+def change_case(case_id: str, version: int | None, user: User, action: str, dsn: str = None):
     """Lock the case, let the caller change it, then bump the version and write the audit record.
 
     `version=None` is for actions that do not depend on what the user had on screen.
@@ -114,7 +116,8 @@ def _change(case_id: str, version: int | None, user: User, action: str, dsn: str
             change = _Change(cur, user, action, row)
             before = change.case.status
             yield change
-            change.set(version=row["version"] + 1, updated_at=_now())
+            if not change.keep_version:
+                change.set(version=row["version"] + 1, updated_at=_now())
             after = change.row["status"]
             if after != before.value:
                 change.detail.update({"from": before.value, "to": after})
@@ -163,7 +166,7 @@ def claim_next(user: User, dsn: str = None) -> Case | None:
 
 def assign(case_id: str, version: int, username: str, user: User, dsn: str = None) -> Case:
     """Give the case to an investigator who has signed in before."""
-    with _change(case_id, version, user, "assign", dsn) as change:
+    with change_case(case_id, version, user, "assign", dsn) as change:
         change.require_role(Role.DETECTION_MANAGER)
         change.require_status(S.NEW, *WORKABLE)
         change.cur.execute("SELECT user_id, roles FROM staff WHERE username = %s", (username,))
@@ -186,7 +189,7 @@ def assess(case_id: str, version: int, leaning: str, reason: str, user: User,
     if leaning not in LEANINGS:
         raise Invalid(f"leaning must be one of {', '.join(LEANINGS)}")
     reason = _text("assess", reason, "a reason", user, case_id, dsn)
-    with _change(case_id, version, user, "assess", dsn) as change:
+    with change_case(case_id, version, user, "assess", dsn) as change:
         change.require_assignee()
         change.require_status(*WORKABLE)
         change.cur.execute(
@@ -198,7 +201,19 @@ def assess(case_id: str, version: int, leaning: str, reason: str, user: User,
             raise Refused("you already recorded your assessment of this case",
                           code="already_assessed")
         change.detail["leaning"] = leaning
+        # From here on they may see it, so have it ready.
+        if llm.enabled():
+            _start_brief(change)
     return Case(**change.row)
+
+
+def _start_brief(change: _Change) -> None:
+    from case_manager.assistant import runs
+
+    change.cur.execute("SELECT 1 FROM assistant_runs WHERE case_id = %s AND task = 'brief'"
+                       " LIMIT 1", (change.case.case_id,))
+    if change.cur.fetchone() is None:
+        runs.enqueue_in(change.cur, change.case.case_id, "brief", change.user)
 
 
 def conclude(case_id: str, version: int, conclusion: str, reason: str, crime_signs: bool,
@@ -209,7 +224,7 @@ def conclude(case_id: str, version: int, conclusion: str, reason: str, crime_sig
     if crime_signs and conclusion != "suspicious":
         raise Invalid("a case with signs of a crime cannot be closed as not suspicious")
     reason = _text("conclude", reason, "a reason", user, case_id, dsn)
-    with _change(case_id, version, user, "conclude", dsn) as change:
+    with change_case(case_id, version, user, "conclude", dsn) as change:
         change.require_assignee()
         change.require_status(S.IN_REVIEW, S.DRAFTING)
         change.cur.execute("SELECT 1 FROM assessments WHERE case_id = %s AND user_id = %s",
@@ -229,22 +244,24 @@ def conclude(case_id: str, version: int, conclusion: str, reason: str, crime_sig
     return Case(**change.row)
 
 
-def submit(case_id: str, version: int, summary: str, user: User, dsn: str = None) -> Case:
-    """Send the drafted report to the second person."""
-    summary = _text("submit", summary, "a summary", user, case_id, dsn)
-    with _change(case_id, version, user, "submit", dsn) as change:
+def submit(case_id: str, version: int, user: User, dsn: str = None) -> Case:
+    """Send the saved report to the second person. Refused while a required part is empty."""
+    from case_manager import report
+
+    with change_case(case_id, version, user, "submit", dsn) as change:
         change.require_assignee()
         change.require_status(S.DRAFTING)
+        content = report.freeze(change.cur, change.row, dsn)
         # Cleared together: the new drafter may be someone who approved an earlier draft.
-        change.set(status=S.PENDING_CONTROL.value, report_summary=summary, return_reason=None,
-                   drafter_id=user.id, drafter=user.username,
+        change.set(status=S.PENDING_CONTROL.value, report_summary=content.grounds,
+                   return_reason=None, drafter_id=user.id, drafter=user.username,
                    controller_id=None, controller=None, signer_id=None, signer=None)
     return Case(**change.row)
 
 
 def approve(case_id: str, version: int, user: User, dsn: str = None) -> Case:
     """Sign as controller, then as legal representative. One person may hold both roles."""
-    with _change(case_id, version, user, "approve", dsn) as change:
+    with change_case(case_id, version, user, "approve", dsn) as change:
         change.require_status(S.PENDING_CONTROL, S.PENDING_SIGNATURE)
         if change.case.status is S.PENDING_CONTROL:
             change.require_role(Role.CONTROLLER)
@@ -260,7 +277,7 @@ def approve(case_id: str, version: int, user: User, dsn: str = None) -> Case:
 
 def send_back(case_id: str, version: int, reason: str, user: User, dsn: str = None) -> Case:
     reason = _text("return", reason, "a reason", user, case_id, dsn)
-    with _change(case_id, version, user, "return", dsn) as change:
+    with change_case(case_id, version, user, "return", dsn) as change:
         change.require_status(S.PENDING_CONTROL, S.PENDING_SIGNATURE)
         change.require_role(Role.CONTROLLER if change.case.status is S.PENDING_CONTROL
                             else Role.LEGAL_REPRESENTATIVE)
@@ -274,7 +291,7 @@ def file_report(case_id: str, version: int, confirmation_code: str, user: User,
                 dsn: str = None) -> Case:
     """Record that a person sent the report. The platform never sends one itself."""
     code = _text("file", confirmation_code, "the confirmation code", user, case_id, dsn)
-    with _change(case_id, version, user, "file", dsn) as change:
+    with change_case(case_id, version, user, "file", dsn) as change:
         change.require_status(S.READY_TO_FILE)
         if not user.has(Role.LEGAL_REPRESENTATIVE):
             change.require_assignee()
@@ -288,7 +305,7 @@ def snooze(case_id: str, version: int, until: datetime, reason: str, user: User,
            dsn: str = None) -> Case:
     """Put the case aside until a time before its deadline. The legal clock keeps running."""
     reason = _text("snooze", reason, "a reason", user, case_id, dsn)
-    with _change(case_id, version, user, "snooze", dsn) as change:
+    with change_case(case_id, version, user, "snooze", dsn) as change:
         change.require_assignee()
         change.require_status(S.IN_REVIEW)
         _check_until(until, change.case, "snooze")
@@ -298,7 +315,7 @@ def snooze(case_id: str, version: int, until: datetime, reason: str, user: User,
 
 
 def resume(case_id: str, version: int, user: User, dsn: str = None) -> Case:
-    with _change(case_id, version, user, "resume", dsn) as change:
+    with change_case(case_id, version, user, "resume", dsn) as change:
         change.require_assignee()
         change.require_status(S.WAITING_INFO)
         change.set(status=S.IN_REVIEW.value, snoozed_until=None)
@@ -333,7 +350,7 @@ def ask_branch(case_id: str, version: int, recipient: str, question: str, due_at
     """Ask a branch for information, and wait for the answer or the date."""
     recipient = _text("ask_branch", recipient, "a recipient", user, case_id, dsn)
     question = _text("ask_branch", question, "a question", user, case_id, dsn)
-    with _change(case_id, version, user, "ask_branch", dsn) as change:
+    with change_case(case_id, version, user, "ask_branch", dsn) as change:
         change.require_assignee()
         change.require_status(S.IN_REVIEW, S.WAITING_INFO)
         # The recipient field travels too, so it is checked as well.
@@ -357,7 +374,7 @@ def ask_branch(case_id: str, version: int, recipient: str, question: str, due_at
 def record_answer(case_id: str, request_id: str, answer: str, user: User, dsn: str = None) -> dict:
     """Store the branch's answer. The case returns to review once nothing is outstanding."""
     answer = _text("record_answer", answer, "an answer", user, case_id, dsn)
-    with _change(case_id, None, user, "record_answer", dsn) as change:
+    with change_case(case_id, None, user, "record_answer", dsn) as change:
         change.require_assignee()
         change.require_status(*WORKABLE)
         change.cur.execute(

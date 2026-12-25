@@ -402,7 +402,7 @@
     "/api/v1/cases/{case_id}/scores": {
       "get": {
         "summary": "Get Scores",
-        "description": "Return the scores, what drove them and the AI write-up.\n\nAn investigator gets 409 until they have recorded their own assessment.",
+        "description": "Return the scores and what drove them.\n\nAn investigator gets 409 until they have recorded their own assessment.",
         "operationId": "get_scores_api_v1_cases__case_id__scores_get",
         "security": [
           {
@@ -952,7 +952,7 @@
     "/api/v1/cases/{case_id}:submit": {
       "post": {
         "summary": "Submit",
-        "description": "Send the report to the controller.",
+        "description": "Send the saved report to the controller. 422 names the parts still empty.",
         "operationId": "submit_api_v1_cases__case_id__submit_post",
         "security": [
           {
@@ -975,7 +975,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Submission"
+                "$ref": "#/components/schemas/Change"
               }
             }
           }
@@ -1636,11 +1636,466 @@
         }
       }
     },
-    "/api/v1/cases/{case_id}/ask": {
+    "/api/v1/cases/{case_id}/report": {
+      "get": {
+        "summary": "Get Report",
+        "description": "Return the report: the draft, or what was submitted once it is with the approvers.",
+        "operationId": "get_report_api_v1_cases__case_id__report_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Report",
+        "description": "Save the parts a person writes.",
+        "operationId": "save_report_api_v1_cases__case_id__report_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant": {
+      "get": {
+        "summary": "Get Assistant",
+        "description": "Return what the assistant wrote. An investigator gets 409 until they have assessed.",
+        "operationId": "get_assistant_api_v1_cases__case_id__assistant_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Assistant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant/busy": {
+      "get": {
+        "summary": "Assistant Busy",
+        "description": "Whether an answer is on its way. For a page that waits: it reveals nothing, so it is not\nrecorded as a view.",
+        "operationId": "assistant_busy_api_v1_cases__case_id__assistant_busy_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Assistant Busy Api V1 Cases  Case Id  Assistant Busy Get"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant:brief": {
       "post": {
-        "summary": "Ask Case",
-        "description": "Answer a question about one alert of the case, using only its evidence.\n\nSynchronous. Expect 30 seconds to 3 minutes when the model runs on CPU.\nIf no grounded answer is found, returns a refusal with `grounded: false`.",
-        "operationId": "ask_case_api_v1_cases__case_id__ask_post",
+        "summary": "Write Brief",
+        "description": "Weigh the case again, for instance after new evidence.",
+        "operationId": "write_brief_api_v1_cases__case_id__assistant_brief_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant:draft-report": {
+      "post": {
+        "summary": "Draft Report",
+        "description": "Draft sections IV.3 and IV.4. The draft changes nothing until a person copies it.",
+        "operationId": "draft_report_api_v1_cases__case_id__assistant_draft_report_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant:ask": {
+      "post": {
+        "summary": "Ask Assistant",
+        "description": "Ask about this case. Read the answer from `GET .../assistant`.",
+        "operationId": "ask_assistant_api_v1_cases__case_id__assistant_ask_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1668,13 +2123,89 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/assistant/runs/{run_id}:stop": {
+      "post": {
+        "summary": "Stop Assistant",
+        "operationId": "stop_assistant_api_v1_cases__case_id__assistant_runs__run_id__stop_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "403": {
             "content": {
@@ -3086,6 +3617,35 @@
         "title": "AccountHistory",
         "description": "Counts and totals cover the transfers returned, not the account's whole life."
       },
+      "Answer": {
+        "properties": {
+          "answered": {
+            "type": "boolean",
+            "title": "Answered"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array",
+            "title": "Sentences"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantFact"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answered",
+          "sentences",
+          "facts"
+        ],
+        "title": "Answer"
+      },
       "Assessment": {
         "properties": {
           "version": {
@@ -3133,6 +3693,209 @@
           "username"
         ],
         "title": "Assign"
+      },
+      "Assistant": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "out_of_date": {
+            "type": "boolean",
+            "title": "Out Of Date"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "out_of_date",
+          "runs"
+        ],
+        "title": "Assistant"
+      },
+      "AssistantFact": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "alerts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
+          "transactions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "untrusted": {
+            "type": "boolean",
+            "title": "Untrusted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "segments",
+          "alerts",
+          "transactions",
+          "untrusted"
+        ],
+        "title": "AssistantFact"
+      },
+      "AssistantRun": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "task": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "question",
+              "report"
+            ],
+            "title": "Task"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "asked_by": {
+            "type": "string",
+            "title": "Asked By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Brief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Answer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "task",
+          "status",
+          "failure",
+          "question",
+          "asked_by",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "AssistantRun"
+      },
+      "Attachments": {
+        "properties": {
+          "statement": {
+            "$ref": "#/components/schemas/Statement"
+          },
+          "has_ring": {
+            "type": "boolean",
+            "title": "Has Ring"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement",
+          "has_ring"
+        ],
+        "title": "Attachments"
       },
       "AuditEvent": {
         "properties": {
@@ -3232,6 +3995,69 @@
           "due_at"
         ],
         "title": "BranchQuestion"
+      },
+      "Brief": {
+        "properties": {
+          "supporting": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array",
+            "title": "Supporting"
+          },
+          "against": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array",
+            "title": "Against"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/Unknown"
+            },
+            "type": "array",
+            "title": "Unknown"
+          },
+          "pattern": {
+            "type": "string",
+            "title": "Pattern"
+          },
+          "suggestion": {
+            "type": "string",
+            "enum": [
+              "report",
+              "look_further",
+              "close"
+            ],
+            "title": "Suggestion"
+          },
+          "reason": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array",
+            "title": "Reason"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantFact"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supporting",
+          "against",
+          "unknown",
+          "pattern",
+          "suggestion",
+          "reason",
+          "facts"
+        ],
+        "title": "Brief"
       },
       "Case": {
         "properties": {
@@ -4191,6 +5017,53 @@
         ],
         "title": "Condition"
       },
+      "Content": {
+        "properties": {
+          "clauses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clauses",
+            "default": []
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Description",
+            "default": ""
+          },
+          "grounds": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Grounds",
+            "default": ""
+          },
+          "crimes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Crimes",
+            "default": []
+          },
+          "completed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Content",
+        "description": "What a person writes."
+      },
       "Edits": {
         "properties": {
           "alert_at": {
@@ -4410,6 +5283,75 @@
           "confirmation_code"
         ],
         "title": "Filing"
+      },
+      "Flow": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "internal",
+              "between_others"
+            ],
+            "title": "Direction"
+          },
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "accounts",
+          "currency",
+          "count",
+          "amount"
+        ],
+        "title": "Flow"
+      },
+      "FlowTotal": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "title": "Direction"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "currency",
+          "amount"
+        ],
+        "title": "FlowTotal"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4689,6 +5631,30 @@
         ],
         "title": "PartyCase"
       },
+      "Point": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments",
+          "evidence"
+        ],
+        "title": "Point"
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -4720,18 +5686,9 @@
         "properties": {
           "question": {
             "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
             "title": "Question"
-          },
-          "alert_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alert Id"
           }
         },
         "additionalProperties": false,
@@ -4770,6 +5727,365 @@
         ],
         "title": "Reason",
         "description": "A rule that fired, with the values that fired it. No score."
+      },
+      "RelatedAccount": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "party_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "party_id",
+          "name"
+        ],
+        "title": "RelatedAccount"
+      },
+      "Report": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "content": {
+            "$ref": "#/components/schemas/ReportContent"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/Reporter"
+          },
+          "previous_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Case Id"
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/Signatures"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/ReportCustomer"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedAccount"
+            },
+            "type": "array",
+            "title": "Related"
+          },
+          "transactions": {
+            "$ref": "#/components/schemas/ReportTransactions"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detected At"
+          },
+          "done": {
+            "items": {
+              "$ref": "#/components/schemas/ReportStep"
+            },
+            "type": "array",
+            "title": "Done"
+          },
+          "attachments": {
+            "$ref": "#/components/schemas/Attachments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "content",
+          "missing",
+          "reporter",
+          "previous_case_id",
+          "signatures",
+          "customer",
+          "related",
+          "transactions",
+          "detected_at",
+          "done",
+          "attachments"
+        ],
+        "title": "Report"
+      },
+      "ReportContent": {
+        "properties": {
+          "clauses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clauses"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "grounds": {
+            "type": "string",
+            "title": "Grounds"
+          },
+          "crimes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Crimes"
+          },
+          "completed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "clauses",
+          "description",
+          "grounds",
+          "crimes",
+          "completed"
+        ],
+        "title": "ReportContent"
+      },
+      "ReportCustomer": {
+        "properties": {
+          "party_id": {
+            "type": "string",
+            "title": "Party Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "party_id",
+          "name",
+          "kind",
+          "accounts",
+          "missing"
+        ],
+        "title": "ReportCustomer"
+      },
+      "ReportDraft": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "grounds": {
+            "type": "string",
+            "title": "Grounds"
+          },
+          "crimes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Crimes"
+          },
+          "clauses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clauses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "grounds",
+          "crimes",
+          "clauses"
+        ],
+        "title": "ReportDraft"
+      },
+      "ReportEdit": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "content": {
+            "$ref": "#/components/schemas/Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "content"
+        ],
+        "title": "ReportEdit"
+      },
+      "ReportStep": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "action",
+          "actor"
+        ],
+        "title": "ReportStep"
+      },
+      "ReportTransactions": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/Flow"
+            },
+            "type": "array",
+            "title": "Flows"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/FlowTotal"
+            },
+            "type": "array",
+            "title": "Totals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "first",
+          "last",
+          "flows",
+          "totals"
+        ],
+        "title": "ReportTransactions"
+      },
+      "Reporter": {
+        "properties": {
+          "bank": {
+            "type": "string",
+            "title": "Bank"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bank"
+        ],
+        "title": "Reporter"
       },
       "Return": {
         "properties": {
@@ -5493,18 +6809,6 @@
             "type": "array",
             "title": "Top Features"
           },
-          "llm_triage": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Llm Triage"
-          },
           "decision": {
             "anyOf": [
               {
@@ -5524,8 +6828,7 @@
           "model_risk",
           "model_score",
           "rule_score",
-          "top_features",
-          "llm_triage"
+          "top_features"
         ],
         "title": "Scores"
       },
@@ -5554,6 +6857,50 @@
           "cases"
         ],
         "title": "Section"
+      },
+      "Signatures": {
+        "properties": {
+          "drafter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drafter"
+          },
+          "controller": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Controller"
+          },
+          "signer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "drafter",
+          "controller",
+          "signer"
+        ],
+        "title": "Signatures"
       },
       "Simulation": {
         "properties": {
@@ -5638,24 +6985,70 @@
         ],
         "title": "Snooze"
       },
-      "Submission": {
+      "Statement": {
         "properties": {
-          "version": {
-            "type": "integer",
-            "title": "Version"
+          "first": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
           },
-          "summary": {
-            "type": "string",
-            "title": "Summary"
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "covers_six_months": {
+            "type": "boolean",
+            "title": "Covers Six Months"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
-          "version",
-          "summary"
+          "first",
+          "last",
+          "covers_six_months"
         ],
-        "title": "Submission"
+        "title": "Statement"
+      },
+      "TextPart": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "account"
+        ],
+        "title": "TextPart",
+        "description": "A stretch of text. An account number is apart, so the console can keep it masked."
       },
       "TimelineEntry": {
         "properties": {
@@ -5751,6 +7144,30 @@
           "payment_format"
         ],
         "title": "Transfer"
+      },
+      "Unknown": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "next_step": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array",
+            "title": "Next Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments",
+          "next_step"
+        ],
+        "title": "Unknown"
       },
       "ValidationError": {
         "properties": {

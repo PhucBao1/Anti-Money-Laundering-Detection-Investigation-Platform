@@ -141,8 +141,168 @@ class Scores(BaseModel):
     model_score: Optional[float]
     rule_score: Optional[float]
     top_features: list[FeatureContribution]
-    llm_triage: Optional[dict[str, Any]]
     decision: Optional[str] = None
+
+
+class TextPart(BaseModel):
+    """A stretch of text. An account number is apart, so the console can keep it masked."""
+
+    text: str
+    account: Optional[str]
+
+
+class AssistantFact(BaseModel):
+    id: str
+    kind: str
+    segments: list[TextPart]
+    alerts: list[str]
+    transactions: list[str]
+    # Typed by somebody outside the platform.
+    untrusted: bool
+
+
+class Point(BaseModel):
+    segments: list[TextPart]
+    evidence: list[str]
+
+
+class Unknown(BaseModel):
+    segments: list[TextPart]
+    next_step: list[TextPart]
+
+
+class Brief(BaseModel):
+    supporting: list[Point]
+    against: list[Point]
+    unknown: list[Unknown]
+    pattern: str
+    suggestion: Literal["report", "look_further", "close"]
+    reason: list[TextPart]
+    facts: list[AssistantFact]
+
+
+class Answer(BaseModel):
+    # False when the case's evidence does not hold the answer.
+    answered: bool
+    sentences: list[Point]
+    facts: list[AssistantFact]
+
+
+class ReportDraft(BaseModel):
+    description: str
+    grounds: str
+    crimes: list[str]
+    clauses: list[str]
+
+
+class AssistantRun(BaseModel):
+    run_id: str
+    task: Literal["brief", "question", "report"]
+    status: Literal["queued", "running", "done", "failed", "stopped"]
+    failure: Optional[str]
+    question: Optional[str]
+    asked_by: str
+    created_at: datetime
+    finished_at: Optional[datetime]
+    # One of these when `status` is done, by task.
+    brief: Optional[Brief] = None
+    answer: Optional[Answer] = None
+    report: Optional[ReportDraft] = None
+
+
+class Assistant(BaseModel):
+    enabled: bool
+    # Evidence was added after the brief was written.
+    out_of_date: bool
+    runs: list[AssistantRun]
+
+
+class ReportContent(BaseModel):
+    clauses: list[str]
+    description: str
+    grounds: str
+    crimes: list[str]
+    completed: Optional[bool]
+
+
+class ReportCustomer(BaseModel):
+    party_id: str
+    name: Optional[str]
+    kind: Optional[str]
+    accounts: list[str]
+    # What the form asks for and the platform does not have.
+    missing: list[str]
+
+
+class RelatedAccount(BaseModel):
+    account: str
+    party_id: Optional[str]
+    name: Optional[str]
+
+
+class Flow(BaseModel):
+    direction: Literal["in", "out", "internal", "between_others"]
+    accounts: list[str]
+    currency: str
+    count: int
+    amount: float
+
+
+class FlowTotal(BaseModel):
+    direction: Literal["in", "out"]
+    currency: str
+    amount: float
+
+
+class ReportTransactions(BaseModel):
+    count: int
+    first: Optional[datetime]
+    last: Optional[datetime]
+    flows: list[Flow]
+    totals: list[FlowTotal]
+
+
+class ReportStep(BaseModel):
+    at: datetime
+    action: str
+    actor: str
+
+
+class Statement(BaseModel):
+    first: Optional[datetime]
+    last: Optional[datetime]
+    covers_six_months: bool
+
+
+class Attachments(BaseModel):
+    statement: Statement
+    has_ring: bool
+
+
+class Reporter(BaseModel):
+    bank: str
+
+
+class Signatures(BaseModel):
+    drafter: Optional[str]
+    controller: Optional[str]
+    signer: Optional[str]
+
+
+class Report(BaseModel):
+    revision: int
+    content: ReportContent
+    # Required parts still empty.
+    missing: list[str]
+    reporter: Reporter
+    previous_case_id: Optional[str]
+    signatures: Signatures
+    customer: ReportCustomer
+    related: list[RelatedAccount]
+    transactions: ReportTransactions
+    detected_at: datetime
+    done: list[ReportStep]
+    attachments: Attachments
 
 
 class TimelineEntry(BaseModel):

@@ -1,15 +1,18 @@
-import type { CaseDetail } from "@fincrime/api-client";
+import type { CaseDetail, Report } from "@fincrime/api-client";
 import type { Session } from "@fincrime/auth";
-import { Card, Facts, Field, fieldClass, Notice } from "@fincrime/ui";
+import { Card, Facts, Field, fieldClass, linkClass, Notice } from "@fincrime/ui";
+import Link from "next/link";
 
 import { askBranch, takeStep, type Outcome, type Step } from "@/app/actions";
 import { ClaimButton } from "@/components/claim-button";
 import { StepForm } from "@/components/step-form";
 import { dateTime, toLocalInput } from "@/lib/format";
-import { DUE_REASON, OUTCOME } from "@/lib/text";
+import { DUE_REASON, OUTCOME, REPORT_PART } from "@/lib/text";
 
 /** The right-hand column: always the one thing this person can do now, or who it waits for. */
-export function NextStep({ item, session, investigators }: { item: CaseDetail; session: Session; investigators: string[] }) {
+export function NextStep({ item, session, investigators, report }: {
+  item: CaseDetail; session: Session; investigators: string[]; report?: Report;
+}) {
   const step = (name: Step) => takeStep.bind(null, item.case_id, name, item.version);
   const is = (role: Session["roles"][number]) => session.roles.includes(role);
   const mine = is("investigator") && item.assignee === session.username;
@@ -51,11 +54,15 @@ export function NextStep({ item, session, investigators }: { item: CaseDetail; s
     body = (
       <>
         {item.return_reason ? <Notice tone="warn" title="Báo cáo bị trả lại">{item.return_reason}</Notice> : null}
-        <StepForm action={step("submit")} submit="Trình kiểm soát" confirm="Trình rồi thì bạn không sửa được nữa, trừ khi báo cáo bị trả lại. Trình chứ?">
-          <Field label="Nội dung báo cáo" hint="Ai chuyển cho ai, bao nhiêu, khi nào, và vì sao đáng ngờ.">
-            <textarea name="summary" required rows={9} defaultValue={item.report_summary ?? ""} className={fieldClass} />
-          </Field>
-        </StepForm>
+        <p className="mb-3">Hệ thống đã điền phần có sẵn. Bạn viết phần IV rồi lưu, ở thẻ <Link className={`${linkClass} underline`} href={`/cases/${item.case_id}?tab=report`}>Báo cáo</Link>.</p>
+        {report && report.missing.length ? (
+          <Notice tone="warn" title="Còn thiếu"><ul className="list-disc pl-4">{report.missing.map((part) => <li key={part}>{REPORT_PART[part] ?? part}</li>)}</ul></Notice>
+        ) : (
+          <>
+          <div className="unsaved-reminder"><Notice tone="warn">Lưu báo cáo trước rồi mới trình được.</Notice></div>
+          <div className="needs-saved-report"><StepForm action={step("submit")} submit="Trình kiểm soát" confirm="Trình bản đã lưu gần nhất. Trình rồi thì bạn không sửa được nữa, trừ khi báo cáo bị trả lại. Trình chứ?" /></div>
+          </>
+        )}
       </>
     );
     extra = <details className="px-3.5 pb-3"><summary className="text-[13px] text-accent">Đổi lại kết luận</summary><div className="mt-3"><Conclusion step={step} /></div></details>;
@@ -170,6 +177,7 @@ function Report({ item }: { item: CaseDetail }) {
     <div className="mb-3">
       <h3 className="mb-1 text-[13px] font-medium">Báo cáo do {item.drafter} lập</h3>
       <p className="max-h-72 overflow-auto rounded-md bg-soft p-2.5 text-[13px] whitespace-pre-wrap" tabIndex={0}>{item.report_summary}</p>
+      <p className="mt-1.5"><Link className={`${linkClass} underline`} href={`/cases/${item.case_id}?tab=report`}>Đọc cả báo cáo</Link></p>
     </div>
   );
 }

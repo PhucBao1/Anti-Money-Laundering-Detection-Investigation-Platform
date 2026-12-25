@@ -65,41 +65,6 @@ def test_review_and_block_open_a_case(monkeypatch, decision):
     assert opened[0].decision == decision
 
 
-def test_similarity_indexing_happens_after_the_insert_not_before(monkeypatch):
-    """
-    alert_vectors.alert_id has a foreign key on alerts. Indexing an alert before it is
-    stored fails that constraint on every single investigation — this was live in
-    production code until caught by a real Postgres round-trip, because semantic.index()'s
-    own try/except swallows the FK violation silently. The order, not just that both
-    eventually get called, is the thing worth pinning here.
-    """
-    calls = []
-    monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("case_manager.consumer.store.add_alert",
-                        lambda case: calls.append("insert") or "case_1")
-    monkeypatch.setattr("case_manager.consumer.investigate",
-                        lambda case: {"summary": "test", "citations": []})
-    monkeypatch.setattr("case_manager.consumer.semantic.index",
-                        lambda case_id, evidence: calls.append("index") or True)
-
-    assert handle(audit_event(decision="BLOCK")) is True
-    assert calls == ["insert", "index"]
-
-
-def test_a_redelivery_does_not_re_index(monkeypatch):
-    """add_alert() returns None: a redelivered event must not spend
-    an embedding call re-indexing evidence that is already in alert_vectors."""
-    monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("case_manager.consumer.store.add_alert", lambda case: None)
-    monkeypatch.setattr("case_manager.consumer.investigate",
-                        lambda case: {"summary": "test", "citations": []})
-    monkeypatch.setattr(
-        "case_manager.consumer.semantic.index",
-        lambda case_id, evidence: pytest.fail("a redelivery must not re-index"))
-
-    assert handle(audit_event(decision="BLOCK")) is False
-
-
 def test_an_approval_does_not_open_a_case(monkeypatch):
     """
     31.9M approvals. Opening a case for each would bury the 79 that matter under the ones

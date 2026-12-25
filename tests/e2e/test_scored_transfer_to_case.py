@@ -66,7 +66,15 @@ def test_from_the_queue_to_a_filed_report(decision, case_id):
                and alert["top_features"] for alert in alerts)
 
     step(INVESTIGATOR, ":conclude", conclusion="suspicious", reason="no business reason")
-    step(INVESTIGATOR, ":submit", summary="end-to-end test")
+    status, answer = act(INVESTIGATOR, ":submit")
+    assert (status, answer["code"]) == (422, "report_incomplete")
+    status, report = call(f"{CASES_URL}/api/v1/cases/{case_id}/report", {
+        "revision": 0, "content": {
+            "clauses": ["28.2"], "description": "one account paid dozens of new ones",
+            "grounds": "no business reason", "crimes": [], "completed": True}},
+        tokens[INVESTIGATOR], method="PUT")
+    assert status == 200 and report["missing"] == [], report
+    step(INVESTIGATOR, ":submit")
     assert act(INVESTIGATOR, ":approve")[0] == 403
     step("hoa.controller", ":approve")
     step("quang.legal", ":approve")

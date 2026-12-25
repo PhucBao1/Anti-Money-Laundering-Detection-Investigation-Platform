@@ -58,7 +58,8 @@ def test_no_literal_credential_in_compose(path):
             continue
         if not value or NO_DEFAULT.match(value):
             continue
-        if value.startswith("${") and ":-" in value:
+        # `${VAR:-}` is an optional secret that is empty when unset.
+        if value.startswith("${") and ":-" in value and not value.endswith(":-}"):
             offences.append(f"{path.name}:{lineno}  {key} falls back to a literal: {value}")
         elif not value.startswith("${"):
             offences.append(f"{path.name}:{lineno}  {key} is a literal: {value}")

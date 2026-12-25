@@ -1,4 +1,4 @@
-.PHONY: help env bootstrap dev-model parties transfers rule-history rings api-client console-test console-e2e lock up-core up up-dev up-batch up-monitor up-full down \
+.PHONY: help env bootstrap dev-model parties transfers rule-history rings guidance assistant-eval api-client console-test console-e2e lock up-core up up-dev up-batch up-monitor up-full down \
         down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
         test test-fast format lint clean
 
@@ -10,7 +10,7 @@
 #   cases    case manager, its database, Keycloak
 #   monitor  MLflow, Prometheus, Grafana, Jaeger, Superset
 #   batch    Airflow, with its own Postgres and Redis
-#   graph    Neo4j      llm  Ollama
+#   graph    Neo4j
 COMPOSE_DIR := platform/compose
 COMPOSE := docker compose --env-file .env -p fincrime
 
@@ -21,12 +21,12 @@ export PYTHONPATH := .:libs/fincrime_core/src:$(subst $() $(),:,$(wildcard servi
 CORE    := $(call compose_file,infra) $(call compose_file,apps) $(call compose_file,cases)
 MONITOR := $(call compose_file,monitor)
 BATCH   := $(call compose_file,batch)
-FULL    := $(CORE) $(MONITOR) $(BATCH) $(call compose_file,graph) $(call compose_file,llm)
+FULL    := $(CORE) $(MONITOR) $(BATCH) $(call compose_file,graph)
 
 # From a transaction to a case on someone's queue. About 2.5 GB of memory.
 CORE_SERVICES := broker topics-setup schema-registry redis \
                  ingestion-api scoring-api feature-consumer \
-                 cases-db keycloak case-manager case-consumer console
+                 cases-db keycloak case-manager case-consumer assistant console
 # Flink and the lakehouse it writes. About 3 GB more.
 STREAM_SERVICES := $(CORE_SERVICES) postgres-catalog object-store bucket-setup \
                    flink-jobmanager flink-taskmanager flink-job-submitter
@@ -38,6 +38,8 @@ help:
 	@echo "make transfers   - build the transfer history investigators read"
 	@echo "make rule-history - build what rule changes are replayed on"
 	@echo "make rings       - find rings across every transfer and open cases"
+	@echo "make guidance    - load the regulators' texts the assistant may cite"
+	@echo "make assistant-eval - grade the assistant on 56 cases; costs about 0.13 USD"
 	@echo "make api-client  - regenerate the console's client from the case API"
 	@echo "make console-test / console-e2e - check the console; e2e needs up-core"
 	@echo "make lock        - regenerate the pinned dependency sets"
@@ -89,6 +91,14 @@ rings:
 	python -m pipelines.graph.scan_rings --transfers $(or $(GOLD),data/gold_parquet) \
 		--per-day $(or $(PER_DAY),20) --out data/rings.jsonl
 	$(COMPOSE) $(CORE) exec -T case-manager python -m case_manager.rings /dev/stdin < data/rings.jsonl
+
+# Costs a fraction of a cent, once.
+guidance:
+	$(COMPOSE) $(CORE) exec -T assistant python -m case_manager.regulatory
+
+# Calls the real model. HELD_OUT=1 grades the 24 cases kept apart: use them to report, not to tune.
+assistant-eval:
+	@$(RUN_WITH_ENV) python -m case_manager.eval.run $(if $(HELD_OUT),--held-out)
 
 # Regenerate the console's typed client after changing the case API.
 api-client:

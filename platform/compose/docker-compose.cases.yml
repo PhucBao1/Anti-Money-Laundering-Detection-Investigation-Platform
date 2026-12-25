@@ -15,14 +15,12 @@ x-case-manager: &case-manager
 x-case-environment: &case-environment
   CASES_DSN: postgresql://cases:${CASES_DB_PASSWORD:?set CASES_DB_PASSWORD in .env}@cases-db:5432/fraud_cases
   KAFKA_BROKERS: broker:29092
-  # Ring evidence and write-ups are optional: without these the case opens with the rest.
+  # Ring evidence is optional: without it the case opens with the rest.
   NEO4J_URI: bolt://neo4j:7687
   NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
   # Built by `make transfers`. Without it, account history answers "unavailable".
   TRANSFERS_SOURCE: ${TRANSFERS_SOURCE:-parquet}
   TRANSFERS_PATH: /transfers/transfers.parquet
-  LLM_ENABLED: ${LLM_ENABLED:-false}
-  LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
 
 services:
 
@@ -88,6 +86,10 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
       RULE_HISTORY_PATH: /rule_history/history.parquet
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      # Only whether there is a key. The key itself goes to the assistant alone.
+      LLM_API_KEY: ${LLM_API_KEY:+present}
+      REPORTING_BANK: ${REPORTING_BANK:-Ngân hàng mẫu (dữ liệu mô phỏng)}
 
   case-consumer:
     <<: *case-manager
@@ -97,6 +99,22 @@ services:
       SAMPLE_SEED: ${SAMPLE_SEED:?run `make env` to add SAMPLE_SEED to .env}
       SAMPLE_PER_DAY: ${SAMPLE_PER_DAY:-5}
       IMMEDIATE_SCORE_SHARE: ${IMMEDIATE_SCORE_SHARE:-0}
+    healthcheck:
+      disable: true
+
+  # The only service that calls a language model. Idle while LLM_ENABLED is false.
+  assistant:
+    <<: *case-manager
+    command: python -m case_manager.assistant.worker
+    volumes:
+      - ../../data/transfers:/transfers:ro
+    environment:
+      <<: *case-environment
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-6-luna}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-1}
     healthcheck:
       disable: true
 

@@ -1,4 +1,4 @@
-import type { CaseDetail, Evidence } from "@fincrime/api-client";
+import type { Assistant, CaseDetail, Evidence } from "@fincrime/api-client";
 import { getSession } from "@fincrime/auth";
 import { Badge, Card, Empty, Facts, Field, fieldClass, linkClass, Notice } from "@fincrime/ui";
 import type { Metadata } from "next";
@@ -7,9 +7,11 @@ import { notFound, redirect } from "next/navigation";
 
 import { recordAnswer } from "@/app/actions";
 import { Account } from "@/components/account";
+import { AssistantCard } from "@/components/assistant";
 import { Deadline } from "@/components/case-table";
 import { MoneyFlow } from "@/components/money-flow";
 import { NextStep } from "@/components/next-step";
+import { ReportView } from "@/components/report";
 import { StepForm } from "@/components/step-form";
 import { TransferTable } from "@/components/transfer-table";
 import { api, load } from "@/lib/api";
@@ -19,16 +21,16 @@ import { actionText, detailText, KIND, OUTCOME, problemText, reasonText, STATUS,
 
 export const metadata: Metadata = { title: "Vụ việc" };
 
-const TABS = { overview: "Tổng quan", transactions: "Giao dịch", customer: "Khách hàng", branch: "Hỏi chi nhánh", timeline: "Diễn biến", log: "Nhật ký" };
+const TABS = { overview: "Tổng quan", transactions: "Giao dịch", customer: "Khách hàng", report: "Báo cáo", branch: "Hỏi chi nhánh", timeline: "Diễn biến", log: "Nhật ký" };
 type Tab = keyof typeof TABS;
 type Client = Awaited<ReturnType<typeof api>>;
 
 export default async function CasePage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; alert?: string }>;
+  searchParams: Promise<{ tab?: string; alert?: string; tx?: string }>;
 }) {
   const { id } = await params;
-  const { tab: wanted, alert } = await searchParams;
+  const { tab: wanted, alert, tx } = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");
   const client = await api();
@@ -42,8 +44,14 @@ export default async function CasePage({ params, searchParams }: {
   const item = detail.data;
 
   const readsLog = session.roles.some((role) => ["controller", "legal_representative", "auditor"].includes(role)) || item.assignee === session.username;
-  const tabs = (Object.keys(TABS) as Tab[]).filter((name) => name !== "log" || readsLog);
+  const hasReport = ["drafting", "pending_control", "pending_signature", "ready_to_file", "filed"].includes(item.status);
+  const tabs = (Object.keys(TABS) as Tab[]).filter((name) => (name !== "log" || readsLog) && (name !== "report" || hasReport));
   const tab = tabs.find((name) => name === wanted) ?? "overview";
+  const [report, assistant] = await Promise.all([
+    hasReport ? load(client.GET("/api/v1/cases/{case_id}/report", path)) : null,
+    item.scores_visible && ["overview", "report"].includes(tab) ? load(client.GET("/api/v1/cases/{case_id}/assistant", path)) : null,
+  ]);
+  const mine = session.roles.includes("investigator") && item.assignee === session.username;
   const investigators = session.roles.includes("detection_manager")
     ? ((await load(client.GET("/api/v1/staff/investigators"))).data ?? []) : [];
 
@@ -67,14 +75,18 @@ export default async function CasePage({ params, searchParams }: {
               </Link>
             ))}
           </nav>
-          {tab === "overview" ? <Overview item={item} client={client} evidence={evidence.data} problem={evidence.problem && problemText(evidence.problem)} /> : null}
-          {tab === "transactions" ? <Transactions item={item} client={client} evidence={evidence.data ?? []} alert={alert} /> : null}
+          {tab === "overview" ? <Overview item={item} client={client} evidence={evidence.data} problem={evidence.problem && problemText(evidence.problem)} assistant={assistant?.data} mine={mine}
+            canAsk={session.roles.some((role) => ["investigator", "controller", "legal_representative"].includes(role))} /> : null}
+          {tab === "transactions" ? <Transactions item={item} client={client} evidence={evidence.data ?? []} alert={alert} tx={tx} /> : null}
+          {tab === "report" && report ? (report.data
+            ? <ReportView item={item} report={report.data} assistant={assistant?.data} editable={mine && item.status === "drafting"} />
+            : <Notice tone="crit" role="alert">{problemText(report.problem)}</Notice>) : null}
           {tab === "customer" ? <Customer item={item} client={client} /> : null}
           {tab === "branch" ? <Branch item={item} mine={item.assignee === session.username} /> : null}
           {tab === "timeline" ? <Timeline id={id} client={client} /> : null}
           {tab === "log" ? <Log id={id} client={client} /> : null}
         </div>
-        <aside aria-label="Việc cần làm"><NextStep item={item} session={session} investigators={investigators} /></aside>
+        <aside aria-label="Việc cần làm"><NextStep item={item} session={session} investigators={investigators} report={report?.data} /></aside>
       </div>
     </>
   );
@@ -99,7 +111,9 @@ function Stepper({ item }: { item: CaseDetail }) {
   );
 }
 
-async function Overview({ item, client, evidence, problem }: { item: CaseDetail; client: Client; evidence?: Evidence[]; problem?: string }) {
+async function Overview({ item, client, evidence, problem, assistant, canAsk, mine }: {
+  item: CaseDetail; client: Client; evidence?: Evidence[]; problem?: string; assistant?: Assistant; canAsk: boolean; mine: boolean;
+}) {
   if (!evidence) return <Notice tone="crit" role="alert" title="Chưa đọc được bằng chứng">{problem}</Notice>;
   const transfers = evidenceTransfers(evidence);
   const missing = [...new Set(evidence.flatMap((alert) => alert.missing_features))];
@@ -130,6 +144,7 @@ async function Overview({ item, client, evidence, problem }: { item: CaseDetail;
           <div className="mt-2"><TransferTable transfers={transfers} caseId={item.case_id} caption="Các giao dịch trong sơ đồ" /></div>
         </details>
       </Card>
+      {assistant ? <AssistantCard caseId={item.case_id} assistant={assistant} canAsk={canAsk} canRewrite={mine && item.status !== "filed" && item.status !== "closed"} /> : null}
       {item.scores_visible ? <ScoresCard id={item.case_id} client={client} /> : null}
     </>
   );
@@ -157,10 +172,12 @@ async function ScoresCard({ id, client }: { id: string; client: Client }) {
   );
 }
 
-async function Transactions({ item, client, evidence, alert }: { item: CaseDetail; client: Client; evidence: Evidence[]; alert?: string }) {
+async function Transactions({ item, client, evidence, alert, tx }: { item: CaseDetail; client: Client; evidence: Evidence[]; alert?: string; tx?: string }) {
   const transfers = evidenceTransfers(evidence);
   const flagged = new Set(transfers.map((t) => t.id));
-  const marked = new Set(transfers.filter((t) => alert && t.alerts.includes(alert)).map((t) => t.id));
+  // `tx`: the transfers one of the assistant's points rests on. They may be only in the history.
+  const picked = new Set(tx?.split(","));
+  const marked = new Set(transfers.filter((t) => picked.has(t.id) || (alert && t.alerts.includes(alert))).map((t) => t.id));
   const party = (await load(client.GET("/api/v1/parties/{party_id}", { params: { path: { party_id: item.party_id } } }))).data;
   // The customer's accounts that take part in the case, not every account they own.
   const involved = [...new Set(transfers.flatMap((t) => [t.from, t.to]))]
@@ -176,7 +193,7 @@ async function Transactions({ item, client, evidence, alert }: { item: CaseDetai
       {histories.map(({ node, data, problem }) => (
         <Card key={node} flush title={<>Lịch sử của <Account node={node} caseId={item.case_id} /></>}
           aside={data ? `${data.transfers.length} giao dịch gần nhất · gửi ${data.sent}, nhận ${data.received}` : null}>
-          {data ? <TransferTable marked={flagged} caseId={item.case_id} caption="Lịch sử tài khoản"
+          {data ? <TransferTable marked={picked.size ? picked : flagged} caseId={item.case_id} caption="Lịch sử tài khoản"
             transfers={historyTransfers(data.transfers, flagged).map((t, i) => ({ ...t, method: data.transfers[i]?.payment_format }))} />
             : <div className="p-3"><Notice tone="warn">{problemText(problem!)}</Notice></div>}
         </Card>

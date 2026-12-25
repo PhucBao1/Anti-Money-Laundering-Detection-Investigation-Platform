@@ -107,7 +107,7 @@ def test_the_actor_comes_from_the_token_and_never_from_the_body(client, monkeypa
 INVESTIGATOR_ACTIONS = {
     ":assess": {"leaning": "unsure", "reason": "x"},
     ":conclude": {"conclusion": "suspicious", "reason": "x"},
-    ":submit": {"summary": "x"},
+    ":submit": {},
     ":snooze": {"until": "2030-01-01T00:00:00Z", "reason": "x"},
     ":resume": {},
     "/information-requests": {"recipient": "x", "question": "x", "due_at": "2030-01-01T00:00:00Z"},
@@ -150,11 +150,13 @@ def test_each_refusal_has_its_status(client, monkeypatch, refusal, status):
     assert response.status_code == status
 
 
-@pytest.mark.parametrize("path,body", [("/scores", None), ("/ask", {"question": "why?"})])
+@pytest.mark.parametrize("path,body", [
+    ("/scores", None), ("/assistant", None), ("/assistant:brief", {}),
+    ("/assistant:draft-report", {}), ("/assistant:ask", {"question": "why?"})])
 def test_scores_and_the_assistant_stay_closed_before_an_assessment(client, monkeypatch, path, body):
     monkeypatch.setattr(api.views, "may_see_scores", lambda *_: False)
     monkeypatch.setattr(api.store, "alerts_of", lambda _: pytest.fail("must not be read"))
-    response = client.request("POST" if body else "GET", f"/api/v1/cases/case_1{path}", json=body,
+    response = client.request("GET" if body is None else "POST", f"/api/v1/cases/case_1{path}", json=body,
                               headers=bearer(token("investigator")))
     assert response.status_code == 409
     assert client.app.state.recorded[-1][2]["result"] == "denied"
@@ -217,6 +219,33 @@ def test_a_refusal_carries_a_code_the_console_can_translate(client, monkeypatch)
 
     monkeypatch.setattr(api.workflow, "submit", refuse)
     answer = client.post("/api/v1/cases/case_1:submit", headers=bearer(token("investigator")),
-                         json={"version": 1, "summary": "x"}).json()
+                         json={"version": 1}).json()
     assert (answer["code"], answer["words"]) == ("stale", [])
     assert client.get(QUEUE, headers=bearer("nope")).json()["code"] == "sign_in"
+
+
+@pytest.mark.parametrize("role", ["detection_manager", "auditor"])
+def test_only_those_who_work_a_case_spend_money_on_the_assistant(client, role):
+    response = client.post("/api/v1/cases/case_1/assistant:ask", json={"question": "why?"},
+                           headers=bearer(token(role)))
+    assert response.status_code == 403
+
+
+RULE_CHANGES = {"": {"based_on": 1}, "/2:edit": {"revision": 1, "edits": {}},
+                "/2:simulate": {"revision": 1}, "/2:submit": {"revision": 1, "reason": "x"},
+                "/2:approve": {"revision": 1}, "/2:return": {"revision": 1, "reason": "x"},
+                "/2:discard": {"revision": 1}}
+
+
+@pytest.mark.parametrize("path", RULE_CHANGES)
+@pytest.mark.parametrize("role", ["investigator", "auditor"])
+def test_only_a_manager_changes_the_rules(client, role, path):
+    response = client.post(f"/api/v1/rules{path}", json=RULE_CHANGES[path],
+                           headers=bearer(token(role)))
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("role,status", [("auditor", 200), ("investigator", 403)])
+def test_an_investigator_does_not_learn_what_the_rules_look_for(client, monkeypatch, role, status):
+    monkeypatch.setattr(api.rules, "versions", lambda: [])
+    assert client.get("/api/v1/rules", headers=bearer(token(role))).status_code == status

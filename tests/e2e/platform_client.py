@@ -15,10 +15,10 @@ KEYCLOAK_URL = f"http://localhost:{os.getenv('KEYCLOAK_PORT', '8180')}"
 
 
 def call(url: str, body: dict | None = None, headers: dict | None = None,
-         timeout: float = 15) -> tuple[int, dict]:
+         timeout: float = 15, method: str | None = None) -> tuple[int, dict]:
     """Return (status, JSON body), for error statuses too."""
     data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(url, data=data, headers={
+    request = urllib.request.Request(url, data=data, method=method, headers={
         "Content-Type": "application/json", **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -72,12 +72,15 @@ def wait_for(check, timeout: float = 60, interval: float = 1):
 
 
 def case_for(transaction_id: str, headers: dict) -> str | None:
-    """Return the id of the open case holding the transfer."""
+    """Return the id of the open case holding a transfer of the test's own accounts."""
     code, cases = call(f"{CASES_URL}/api/v1/queues/open/cases?limit=500", headers=headers)
     assert code not in (401, 403), f"the case API refused the caller: {code}"
     if code != 200:
         return None
+    # Reading the evidence of every open case takes longer than the seeded features live.
     for case in cases:
+        if not case["party_id"].endswith(("_MULE_OUT", "_MULE_IN")):
+            continue
         _, alerts = call(f"{CASES_URL}/api/v1/cases/{case['case_id']}/evidence", headers=headers)
         if any(alert["transaction_id"] == transaction_id for alert in alerts):
             return case["case_id"]
