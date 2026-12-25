@@ -18,6 +18,9 @@ x-case-environment: &case-environment
   # Ring evidence and write-ups are optional: without these the case opens with the rest.
   NEO4J_URI: bolt://neo4j:7687
   NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+  # Built by `make transfers`. Without it, account history answers "unavailable".
+  TRANSFERS_SOURCE: ${TRANSFERS_SOURCE:-parquet}
+  TRANSFERS_PATH: /transfers/transfers.parquet
   LLM_ENABLED: ${LLM_ENABLED:-false}
   LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
 
@@ -71,6 +74,8 @@ services:
 
   case-manager:
     <<: *case-manager
+    volumes:
+      - ../../data/transfers:/transfers:ro
     ports:
       - "127.0.0.1:${CASES_PORT:-8003}:8002"
     environment:

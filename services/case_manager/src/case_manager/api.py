@@ -72,6 +72,12 @@ def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResp
                         headers={"Retry-After": "5"})
 
 
+@app.exception_handler(lakehouse.Unavailable)
+def transfers_unavailable(_: Request, exc: lakehouse.Unavailable) -> JSONResponse:
+    logger.warning("transfer store unavailable: %s", exc)
+    return JSONResponse({"detail": "transfer history unavailable"}, status_code=503)
+
+
 @app.exception_handler(workflow.Refused)
 def action_refused(_: Request, refusal: workflow.Refused) -> JSONResponse:
     return JSONResponse({"detail": str(refusal)}, status_code=refusal.status)

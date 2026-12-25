@@ -12,7 +12,7 @@ mkdir -p requirements
   echo "--extra-index-url https://download.pytorch.org/whl/cpu"
   "${UV[@]}" pyproject.toml libs/fincrime_core/pyproject.toml --torch-backend cpu \
     --extra ingestion --extra serving --extra materializer --extra case_manager \
-    --extra rag --extra spark --extra ml --extra tools --extra dev
+    --extra rag --extra pipelines --extra spark --extra ml --extra tools --extra dev
 } > requirements/dev.lock.tmp
 mv requirements/dev.lock.tmp requirements/dev.lock
 

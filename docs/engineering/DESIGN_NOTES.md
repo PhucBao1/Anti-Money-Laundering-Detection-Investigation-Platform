@@ -39,7 +39,7 @@ Lý do phía sau các lựa chọn trong code. Comment trong code trỏ về đ�
 
 ## Ring queries
 
-`services/case_manager/src/case_manager/graph.py`, `pipelines/graph/find_rings.py`
+`services/case_manager/src/case_manager/graph.py`
 
 **Vòng tiền không được làm feature của model.** Vòng A→B→C→A chỉ tồn tại khi lần chuyển cuối xảy ra. Gắn nhãn "nằm trong vòng" cho lần chuyển đầu là dùng thông tin tương lai: điểm lúc train đẹp nhưng lúc chạy thật không tính được. Câu hỏi hợp lệ là: *giao dịch này có khép một vòng không*, vì mọi lần chuyển khác đều đã xảy ra.
 
@@ -65,9 +65,33 @@ Vì vậy `MAX_HOPS = 10` cho truy vấn theo yêu cầu. Cách đi từng bư�
 
 **Số khác:** tam giác đúng thứ tự thời gian có tỷ lệ rửa tiền cao gấp 271 lần mức nền. LightGBM bắt được 56,4% giao dịch dạng CYCLE, thấp nhất trong tám loại.
 
+## Ring scan
+
+`pipelines/graph/scan_rings.py`, `pipelines/graph/evaluate_rings.py`, `services/case_manager/src/case_manager/rings.py`
+
+**Vì sao.** `graph.py` chỉ hỏi "giao dịch này có khép vòng không" khi model đã gắn cờ. Vòng mà model bỏ sót thì không ai thấy. Bản quét đi từ **mọi** giao dịch.
+
+**Cách làm.** Nạp 29,3 triệu giao dịch vào RAM, sắp theo tài khoản và thời gian, rồi đi theo từng đồng tiền: lần chuyển sau phải muộn hơn và số tiền quy đổi gần bằng lần trước (lệch tối đa khoảng 25%). Nạp khoảng 40 giây, quét khoảng 7 giây, đỉnh RAM khoảng 4 GB. Không cần Neo4j.
+
+**Kết quả**, so đủ cả chuỗi tài khoản với 367 vòng có đáp án. Đáp án chỉ dùng để đo:
+
+| Cảnh báo tối đa mỗi ngày | Tổng cảnh báo | Vòng có đáp án tìm được | Tỷ lệ cảnh báo trúng |
+|---:|---:|---:|---:|
+| 10 | 217 | 158 (43%) | 70,5% |
+| **20** (mặc định) | 424 | 205 (56%) | 47,2% |
+| 50 | 974 | 259 (71%) | 25,1% |
+| 100 | 1.733 | 280 (76%) | 14,9% |
+| Không giới hạn | 5.838 | 316 (86%) | 4,9% |
+
+**Yếu ở vòng 2 bước.** Hai công ty trả qua trả lại trông y hệt vòng 2 bước, nên chúng bị xếp cuối: ở mức 20 mỗi ngày chỉ tìm được 13/104. Vòng từ 4 bước trở lên tìm được 179/230.
+
+**Đọc số này cẩn thận.** HI-Medium là dữ liệu giả lập, giao dịch rửa tiền được cài theo mẫu gọn. Vòng ngoài đáp án bị tính là sai dù có thể đáng xem. Không suy ra tỷ lệ này cho ngân hàng thật. Điểm xếp hạng là quy tắc chọn tay, không phải xác suất.
+
+**Giống chạy hằng đêm.** Xếp hạng đi theo ngày và không dùng thông tin của ngày sau, nên chạy lại lịch sử ra đúng kết quả của từng đêm.
+
 ## Account edges
 
-`services/case_manager/src/case_manager/lakehouse.py`, `pipelines/spark/account_edges.py`
+`services/case_manager/src/case_manager/lakehouse.py`, `pipelines/spark/account_edges.py`, `pipelines/jobs/build_transfers.py`
 
 **Quyết định.** Bảng `gold.account_edges` ghi mỗi giao dịch hai lần, mỗi đầu tài khoản một dòng, chia 256 nhóm theo tài khoản.
 

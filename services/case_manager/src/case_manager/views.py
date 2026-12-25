@@ -126,7 +126,7 @@ def case_detail(row: dict, user: User, dsn: str = None) -> dict:
 def evidence(case_id: str, dsn: str = None) -> list[dict]:
     """What happened, without the model's opinion of it."""
     return [alert.model_dump(include={
-        "alert_id", "transaction_id", "sender_node", "receiver_node", "event_time", "amount_paid",
+        "alert_id", "source", "transaction_id", "sender_node", "receiver_node", "event_time", "amount_paid",
         "pay_currency", "amount_received", "recv_currency", "payment_format", "rule_hits", "ring",
         "feature_snapshot", "missing_features"}) for alert in store.alerts_of(case_id, dsn)]
 

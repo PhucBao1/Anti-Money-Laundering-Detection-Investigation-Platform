@@ -86,7 +86,7 @@ def test_the_hop_ceiling_cannot_be_raised_from_a_query_string():
     # 10, measured. On the real graph a naive `[:PAID*2..12]` takes 32 seconds and times out —
     # Cypher builds every path before applying the WHERE, and at an average out-degree of 15 that
     # is 15^12 paths. 11 hops takes 6s; 10 takes 2.3s. Rings longer than that exist (IBM plants
-    # CYCLE to exactly 12 hops) and are found by pipelines/graph/find_rings.py, which prunes
+    # CYCLE to exactly 12 hops) and are found by pipelines/graph/scan_rings.py, which prunes
     # DURING expansion — but that is a batch job, and this is a request path.
     assert graph.MAX_HOPS == 10, (
         "the interactive ceiling is a MEASUREMENT, not a preference: 11 hops is 6s and 12 hops "
