@@ -59,16 +59,18 @@ overall system architecture:
   │    └── schema_registry/
   ├── ml/
   │    ├── aml/                   /* LightGBM + GraphSAGE training, calibration */
-  │    └── training/ models/ serving_models/ evaluation/ feature_repo/
+  │    ├── gates/                 /* blend and promotion gates */
+  │    └── evaluation/ feature_repo/
   ├── pipelines/
   │    ├── spark/                 /* bronze→silver→gold, Iceberg */
   │    ├── graph/                 /* ring / money-mule detection */
+  │    ├── jobs/                  /* backfills, replays, loads into Redis and Neo4j */
   │    └── dbt/ quality/ rag/ airflow/
   ├── platform/
   │    ├── compose/               /* docker-compose.{infra,apps,cases,monitor,batch,graph,llm}.yml */
   │    └── iac/azure/             /* Terraform */
-  ├── libs/features/               /* shared feature contract */
-  ├── tools/                       /* eval_gate, promotion_gate, blend_gate */
+  ├── libs/fincrime_core/          /* contracts, features, scoring */
+  ├── tools/                       /* developer tools: env, artifacts, load generator */
   ├── tests/{unit,integration,chaos,load}/
   └── notebooks/                    /* Kaggle training + LLM eval notebooks */
 ```
@@ -145,7 +147,7 @@ Training runs on Kaggle (GPU needed for the GNN):
 ```bash
 python -m ml.aml.train_gbm       # LightGBM baseline — logs to MLflow experiment "aml_lgbm"
 python -m ml.aml.gnn              # GraphSAGE embeddings
-python -m ml.aml.calibration      # isotonic calibration + margin ranker
+python -m fincrime_core.scoring.calibration      # isotonic calibration + margin ranker
 ```
 
 ![MLflow experiment runs](docs/image/Mlflow_1.png)
@@ -194,7 +196,7 @@ exports OpenTelemetry spans there).
 
 ## VI. CI/CD with GitHub Actions
 
-`.github/workflows/ci.yml` runs five jobs: `lint` (`ruff check`, blocking), `test` (unit + chaos +
+`.github/workflows/ci.yml` runs five jobs: `lint` (`ruff check` and the import rules in `.importlinter`, blocking), `test` (unit + chaos +
 integration, blocking), `flink` (Flink SQL against the real planner), `llm-eval` (narrative
 golden-set gate, blocking, plus a RAG/DeepEval gate that's currently advisory), and `images`
 (`docker build` per service).
@@ -205,10 +207,10 @@ Graph-grounded triage narrative + RAG compliance assistant (cites FATF/FinCEN te
 guardrails that discard any write-up naming a fact not in the evidence pack. Self-hosted (vLLM /
 Ollama), one `LLM_BASE_URL` interface.
 
-Run the eval:
+Run the eval (`uv pip install --no-deps -e .` once, so the packages under `src/` resolve):
 ```bash
-python tools/eval_gate.py                                  # narrative golden set
-python -m services.case_manager.src.eval.rag_eval           # RAG golden set (DeepEval)
+python -m case_manager.eval.gate                           # narrative golden set
+python -m case_manager.eval.rag_eval                       # RAG golden set (DeepEval)
 ```
 
 Or on Kaggle GPU (vLLM): `notebooks/kaggle_llm_eval.ipynb`.

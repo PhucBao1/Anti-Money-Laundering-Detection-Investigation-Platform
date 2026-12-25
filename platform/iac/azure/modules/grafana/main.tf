@@ -12,7 +12,7 @@
 # do NOT reliably reach Grafana through a Prometheus data source on Container Apps today.
 #
 # What DOES reach Grafana reliably, because it goes through the Azure Monitor OpenTelemetry exporter
-# wired in libs/observability/tracing.py: every HTTP request's latency, status code, and dependency
+# wired in libs/fincrime_core/src/fincrime_core/observability/tracing.py: every HTTP request's latency, status code, and dependency
 # calls between apps — auto-captured, no extra code. RPS / p50-p99 / error-rate / replica-count
 # dashboards are real. The custom business counters are visible by curling each app's own /metrics
 # endpoint directly (still real Prometheus text, just not funneled into Grafana automatically) — see

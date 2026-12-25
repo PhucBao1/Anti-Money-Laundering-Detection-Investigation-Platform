@@ -97,7 +97,7 @@ secrets/
 .idea/
 .DS_Store
 *.swp
-# Exported training set for Kaggle (2.3 GB) — rebuild with tools/export_gold_parquet.py
+# Exported training set for Kaggle (2.3 GB) — rebuild with pipelines/jobs/export_gold_parquet.py
 data/gold_parquet/
 
 # Terraform — never commit state (may hold secrets), tfvars (names the subscription),

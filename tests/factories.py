@@ -1,7 +1,7 @@
 """Builders for the events services exchange, validated against the shared contract."""
 from datetime import datetime, timezone
 
-from libs.schemas.pydantic_models.decision import DecisionEvent
+from fincrime_core.contracts.decision import DecisionEvent
 
 
 def decision_event(**overrides) -> dict:

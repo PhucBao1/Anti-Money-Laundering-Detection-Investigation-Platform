@@ -20,7 +20,7 @@ That is train/serve skew, and it is invisible: both sides look correct alone.
 
 
 Feature names match the Redis hash fields exactly (see
-services/feature_materializer/src/redis_sink.py). The model consumes the same keys
+services/feature_materializer/src/feature_materializer/redis_sink.py). The model consumes the same keys
 whether they were computed here or read from the online store.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ from collections import deque
 import numpy as np
 import pandas as pd
 
-# Must agree with services/streaming_engine/core/sql/views/*_1h.sql.
+# Must agree with services/streaming_engine/src/streaming_engine/sql/views/*_1h.sql.
 SLIDE_SECONDS = 5 * 60
 WINDOW_SECONDS = 60 * 60
 BUCKETS_PER_WINDOW = WINDOW_SECONDS // SLIDE_SECONDS   # 12

@@ -30,7 +30,7 @@ requires_model = pytest.mark.skipif(
 def _api_key() -> str:
     # Read the key the service actually configured; hardcoding the default makes
     # the suite fail whenever API_KEY is set in the environment.
-    from services.model_serving.src.core.config import settings
+    from model_serving.core.config import settings
     return settings.API_KEY
 
 
@@ -81,8 +81,8 @@ def serving_app(monkeypatch):
     Yields a helper so a test can adjust what the stores return and what the model
     predicts, without reaching into module internals itself.
     """
-    from services.model_serving.src.core.config import settings
-    from services.model_serving.src.services import (
+    from model_serving.core.config import settings
+    from model_serving.services import (
         ensemble_service, feature_service, inference_service)
 
     # Serve the artifact on disk, not the registry: the tests must not need MLflow up.
@@ -101,7 +101,7 @@ def serving_app(monkeypatch):
     monkeypatch.setattr(inference_service, "send_fraud_alert",
                         lambda event, **kw: audit_events.append(event))
 
-    from services.model_serving.main import app
+    from model_serving.main import app
 
     class Harness:
         client = TestClient(app, raise_server_exceptions=False)

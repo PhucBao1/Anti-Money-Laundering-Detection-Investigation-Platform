@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from libs.features.aml import GRAPH_FEATURE_COLUMNS
-from libs.schemas.pydantic_models.case import Case
-from services.model_serving.src.services import ensemble_service, feature_service
-from services.model_serving.src.services import inference_service
-from services.model_serving.src.services.redis_feature_service import FeatureStoreUnavailable
+from fincrime_core.features.aml import GRAPH_FEATURE_COLUMNS
+from fincrime_core.contracts.case import Case
+from model_serving.services import ensemble_service, feature_service
+from model_serving.services import inference_service
+from model_serving.services.redis_feature_service import FeatureStoreUnavailable
 from tests.conftest import SAMPLE_TX, SCATTER_VELOCITY, requires_model
 
 pytestmark = requires_model
@@ -89,7 +89,7 @@ def test_a_graph_model_is_explained_too(serving_app, monkeypatch):
 
 
 def test_a_failed_explanation_is_counted(serving_app, monkeypatch):
-    from services.model_serving.src.core.metrics import EXPLANATION_FAILURES
+    from model_serving.core.metrics import EXPLANATION_FAILURES
 
     before = EXPLANATION_FAILURES._value.get()
     monkeypatch.setattr(inference_service, "_get_explainer", lambda: 1 / 0)

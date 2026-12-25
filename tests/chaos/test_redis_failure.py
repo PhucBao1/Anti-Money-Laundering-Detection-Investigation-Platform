@@ -14,8 +14,8 @@ to the decision:
 Both are degradations we can name. A crash, or a silent None, is not.
 """
 
-from services.model_serving.src.services import feature_service, redis_feature_service
-from services.model_serving.src.utils.feature_validator import (
+from model_serving.services import feature_service, redis_feature_service
+from model_serving.utils.feature_validator import (
     DEFAULT_ACCOUNT_STATE, DEFAULT_VELOCITY_FEATURES)
 from tests.conftest import requires_model
 

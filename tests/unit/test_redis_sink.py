@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services.feature_materializer.src.redis_sink import RedisFeatureSink
+from feature_materializer.redis_sink import RedisFeatureSink
 
 VELOCITY_MSG = {
     "account": "020_800104D70",

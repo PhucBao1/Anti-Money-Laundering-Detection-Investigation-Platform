@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fincrime-core"
+version = "0.2.0"
+description = "Contracts, features and scoring shared across the FinCrime platform"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.0.0",
+    "numpy>=1.24.0",
+    "opentelemetry-api>=1.20.0",
+    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-instrumentation-fastapi>=0.40b0",
+    "opentelemetry-exporter-jaeger-thrift>=1.20.0",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b55",
+]
+
+# Only the components that score or read the lakehouse carry these.
+[project.optional-dependencies]
+scoring = [
+    "joblib>=1.2.0",
+    "scikit-learn>=1.2.0",
+]
+lakehouse = [
+    "pyiceberg>=0.6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"fincrime_core.contracts.avro" = ["*.avsc"]

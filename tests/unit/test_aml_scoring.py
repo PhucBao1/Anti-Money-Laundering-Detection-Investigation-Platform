@@ -15,14 +15,14 @@ REPO = Path(__file__).resolve().parents[2]
 MODEL = REPO / "artifacts" / "aml_lgbm.pkl"
 pytestmark = pytest.mark.skipif(not MODEL.exists(), reason="trained AML model not present")
 
-from libs.features.aml import FEATURE_COLUMNS  # noqa: E402
-from libs.schemas.pydantic_models.transaction import TransactionRequest  # noqa: E402
+from fincrime_core.features.aml import FEATURE_COLUMNS  # noqa: E402
+from fincrime_core.contracts.transaction import TransactionRequest  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def ensemble():
-    import services.model_serving.src.services.ensemble_service as module
-    from services.model_serving.src.core.config import settings
+    import model_serving.services.ensemble_service as module
+    from model_serving.core.config import settings
 
     # The artifact on disk, not the registry: these tests must not need MLflow running.
     settings.MODEL_SOURCE = "file"
@@ -101,7 +101,7 @@ def test_rules_alone_escalate_to_review_but_never_block(ensemble):
     while BLOCK sat at an absolute 0.50 that a model at a 0.1% base rate never reaches.
     A textbook gather-scatter mule was APPROVED.
     """
-    from services.model_serving.src.services.inference_service import classify
+    from model_serving.services.inference_service import classify
 
     # 0.0 = the very bottom of the risk distribution. The rules alone must still be able to
     # raise an alert from there, and must never be able to block from there.
@@ -124,7 +124,7 @@ def test_the_block_threshold_comes_from_the_trained_bundle(ensemble):
     It is also the sentence an operations team can be held to: "block the top 0.13% of
     traffic", rather than "block above a margin of 122.683".
     """
-    from services.model_serving.src.services.inference_service import block_threshold
+    from model_serving.services.inference_service import block_threshold
 
     bundle = ensemble.get_bundle()
     fitted = bundle["margin_ranker"].predict_one(bundle["margin_threshold"])
@@ -163,7 +163,7 @@ def test_the_bundle_knows_what_its_own_threshold_blocks(ensemble):
     The bundle ships its own validation margin distribution, so the real question — how much
     traffic does this threshold actually stop — is answerable before a single request arrives.
     """
-    from services.model_serving.src.core.config import settings
+    from model_serving.core.config import settings
 
     bundle = ensemble.get_bundle()
     rate = bundle["margin_ranker"].block_rate(bundle["margin_threshold"])
@@ -179,7 +179,7 @@ def test_the_score_the_service_reports_is_a_real_probability(ensemble):
     data, so a raw score compared against a calibrated threshold compares two different
     quantities — and a number an analyst cannot read is a number they cannot act on.
     """
-    from libs.features.aml import feature_vector
+    from fincrime_core.features.aml import feature_vector
 
     bundle = ensemble.get_bundle()
     assert "calibrator" in bundle
@@ -192,7 +192,7 @@ def test_the_score_the_service_reports_is_a_real_probability(ensemble):
 
 
 def classify_at(model_risk: float) -> str:
-    from services.model_serving.src.services.inference_service import classify
+    from model_serving.services.inference_service import classify
     return classify(model_risk=model_risk, rule_score=0.0)
 
 

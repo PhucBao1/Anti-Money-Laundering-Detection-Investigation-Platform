@@ -49,7 +49,7 @@ def _node(pair):
 @pytest.fixture(scope="module", autouse=True)
 def seeded_mule():
     """Write a gather-scatter mule's state into Redis, as the pipeline would."""
-    from services.feature_materializer.src.redis_sink import RedisFeatureSink
+    from feature_materializer.redis_sink import RedisFeatureSink
 
     sink = RedisFeatureSink(host=REDIS_HOST)
     sink.write_account_state(_node(MULE_SENDER),

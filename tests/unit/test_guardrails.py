@@ -4,7 +4,7 @@ guardrail that cannot be shown to block anything is a dependency with a reassuri
 """
 import pytest
 
-from services.case_manager.src import guardrails
+from case_manager import guardrails
 
 
 # ---- 2. PROMPT INJECTION ----------------------------------------------------------------

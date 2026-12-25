@@ -23,10 +23,10 @@ import json
 import os
 from datetime import datetime, timezone
 
-from libs.schemas.pydantic_models.case import Case, FeatureContribution, RuleHitRecord
-from services.case_manager.src import guardrails, regulatory
-from services.case_manager.src.agent import investigate
-from services.case_manager.src.narrative import evidence_pack
+from fincrime_core.contracts.case import Case, FeatureContribution, RuleHitRecord
+from case_manager import guardrails, regulatory
+from case_manager.agent import investigate
+from case_manager.narrative import evidence_pack
 
 
 def a_blocked_gather_scatter_with_a_ring() -> Case:

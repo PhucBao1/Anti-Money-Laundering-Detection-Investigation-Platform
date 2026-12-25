@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHONPATH: ${{ github.workspace }}
+  PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/libs/fincrime_core/src:${{ github.workspace }}/services/ingestion_api/src:${{ github.workspace }}/services/model_serving/src:${{ github.workspace }}/services/streaming_engine/src:${{ github.workspace }}/services/feature_materializer/src:${{ github.workspace }}/services/case_manager/src
 
 jobs:
   lint:
@@ -23,14 +23,17 @@ jobs:
           python-version: "3.10"
           cache: pip
 
-      - name: Install ruff
-        run: pip install "$(grep '^ruff==' requirements/dev.lock)"
+      - name: Install the linters
+        run: pip install $(grep -E '^(ruff|import-linter)==' requirements/dev.lock)
 
       # No `continue-on-error`. A lint failure is a build failure — the previous config
       # let 79 errors accumulate, including 18 undefined names (guaranteed NameError at
       # runtime) sitting in two dead files nobody had noticed were dead.
       - name: Ruff
         run: ruff check services/ libs/ ml/ pipelines/ tools/ tests/
+
+      - name: Import rules (.importlinter)
+        run: lint-imports
 
   test:
     name: Tests (unit + chaos + integration)
@@ -150,17 +153,17 @@ jobs:
           pip install -r services/case_manager/requirements.lock
           pip install "$(grep '^deepeval==' requirements/dev.lock)"
 
-      - name: Narrative golden set (deterministic gate — tools/eval_gate.py)
+      - name: Narrative golden set (deterministic gate)
         env:
           LLM_BASE_URL: http://localhost:11434/v1
           LLM_MODEL: qwen2.5:3b-instruct
-        run: python tools/eval_gate.py
+        run: python -m case_manager.eval.gate
 
       - name: RAG compliance golden set (deterministic + DeepEval)
         env:
           LLM_BASE_URL: http://localhost:11434/v1
           LLM_MODEL: qwen2.5:3b-instruct
-        run: python -m services.case_manager.src.eval.rag_eval
+        run: python -m case_manager.eval.rag_eval
         continue-on-error: true
 
   images:

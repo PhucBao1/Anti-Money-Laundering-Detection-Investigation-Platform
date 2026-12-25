@@ -15,8 +15,8 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from libs.features.aml import CATEGORICAL_COLUMNS, FEATURE_COLUMNS
-from ml.aml.calibration import Calibrator, MarginRanker
+from fincrime_core.features.aml import CATEGORICAL_COLUMNS, FEATURE_COLUMNS
+from fincrime_core.scoring.calibration import Calibrator, MarginRanker
 
 BLOCK_RATE = 0.01
 CURRENCIES = ["Australian Dollar", "Bitcoin", "Brazil Real", "Canadian Dollar", "Euro",

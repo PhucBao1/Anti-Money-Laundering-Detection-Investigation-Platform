@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import redis
 
-from services.feature_materializer.src import main
+from feature_materializer import main
 
 
 def _message(value):

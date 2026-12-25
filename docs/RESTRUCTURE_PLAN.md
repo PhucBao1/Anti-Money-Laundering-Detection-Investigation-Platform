@@ -362,7 +362,7 @@ Khi mở rộng thành platform, thư mục thêm vào và tên `fincrime_core` 
 
 **Những chỗ dễ gãy khi dời**
 
-- File model lưu bằng pickle nhớ đường dẫn `ml.aml.calibration`. Phải để shim, và lần train sau đổi sang lưu dữ liệu thuần.
+- File model lưu bằng pickle nhớ đường dẫn `ml.aml.calibration`. `fincrime_core.scoring.bundle` ánh xạ đường dẫn cũ khi nạp; lần train sau đổi sang lưu dữ liệu thuần.
 - Đường dẫn cứng ở compose, DAG, Terraform, Makefile và khoảng 24 file test.
 - Hai file `velocity.py` (pandas và Spark) **không được gộp**: chúng khác nhau có chủ đích và có test parity.
 
@@ -420,11 +420,11 @@ Nguyên tắc: mỗi PR một loại thay đổi; dời file không kèm đổi 
 
 ### Giai đoạn 4. Dời thư mục
 
-- [ ] Bật `import-linter`, cho phép danh sách vi phạm hiện có rồi giảm dần về 0.
-- [ ] Xóa code chết; tải JAR lúc build.
-- [ ] Tạo `aml_core`; chuyển `Calibrator`, `MarginRanker`, `GNNHead`; để shim.
-- [ ] Viết script dời theo mẫu `big_move.py`: xem trước, thực hiện, kiểm sót.
-- [ ] Dời theo thứ tự ít phụ thuộc trước: `tools`, `pipelines/jobs`, `ml/gates`, rồi từng service.
+- [x] Bật `import-linter`, cho phép danh sách vi phạm hiện có rồi giảm dần về 0.
+- [x] Xóa code chết; tải JAR lúc build.
+- [x] Tạo `aml_core`; chuyển `Calibrator`, `MarginRanker`, `GNNHead`; để shim.
+- [x] Viết script dời theo mẫu `big_move.py`: xem trước, thực hiện, kiểm sót.
+- [x] Dời theo thứ tự ít phụ thuộc trước: `tools`, `pipelines/jobs`, `ml/gates`, rồi từng service.
 - [ ] Mỗi service một package và tests; CI theo phần bị ảnh hưởng.
 
 **Xong khi:** 0 vi phạm import; test khớp baseline; mọi image build được; điểm số của model trên cùng đầu vào không đổi.

@@ -74,7 +74,7 @@ def model():
 
 
 def test_the_columns_are_the_contract_the_platform_serves():
-    from libs.features.aml import GRAPH_COLUMNS
+    from fincrime_core.features.aml import GRAPH_COLUMNS
 
     assert columns(HIDDEN) == GRAPH_COLUMNS
 

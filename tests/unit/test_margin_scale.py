@@ -22,7 +22,7 @@ import math
 import numpy as np
 import pytest
 
-from ml.aml.calibration import Calibrator, MarginRanker
+from fincrime_core.scoring.calibration import Calibrator, MarginRanker
 
 
 def test_the_probability_saturates_and_the_margin_does_not():

@@ -16,8 +16,8 @@ in test_guardrails.py.
 """
 
 
-from libs.schemas.pydantic_models.case import Case
-from services.case_manager.src.narrative import assert_grounded, evidence_pack
+from fincrime_core.contracts.case import Case
+from case_manager.narrative import assert_grounded, evidence_pack
 from tests.factories import decision_event
 
 SENDER = "0121523_80D1BD2F0"

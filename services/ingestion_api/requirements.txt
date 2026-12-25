@@ -25,4 +25,4 @@ opentelemetry-exporter-jaeger-thrift>=1.20.0
 azure-monitor-opentelemetry-exporter>=1.0.0b55
 
 # Local Libraries
--e ../../libs/
+-e ../../libs/fincrime_core

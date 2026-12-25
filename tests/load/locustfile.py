@@ -6,7 +6,7 @@ so there is no separate JMeter plan to keep in sync with the schema anymore.
 
 WHY THE PAYLOAD LOOKS THE WAY IT DOES
 --------------------------------------
-`TransactionRequest` (libs/schemas/pydantic_models/transaction.py) sets `extra="forbid"`: a field
+`TransactionRequest` (libs/fincrime_core/src/fincrime_core/contracts/transaction.py) sets `extra="forbid"`: a field
 that isn't in the model — `sender_account`, `amount_ngn`, `merchant_category`, anything from an
 older schema revision — doesn't get ignored, it 422s the request. A load test built against a stale
 schema doesn't measure latency; it measures how fast the service can reject malformed input. Every

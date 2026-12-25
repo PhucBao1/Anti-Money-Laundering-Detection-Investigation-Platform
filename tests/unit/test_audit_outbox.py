@@ -3,8 +3,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services.model_serving.src.services import kafka_alert_service as service
-from services.model_serving.src.services.audit_outbox import AuditOutbox
+from model_serving.services import kafka_alert_service as service
+from model_serving.services.audit_outbox import AuditOutbox
 
 
 @pytest.fixture

@@ -38,5 +38,5 @@ def test_the_label_itself_is_allowed():
 
 
 def test_payment_formats_match_the_ingestion_contract():
-    from libs.schemas.pydantic_models.transaction import PAYMENT_FORMATS
+    from fincrime_core.contracts.transaction import PAYMENT_FORMATS
     assert set(VALID_PAYMENT_FORMATS) == PAYMENT_FORMATS

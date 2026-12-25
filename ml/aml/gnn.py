@@ -26,7 +26,7 @@ WHAT RUNS WHERE
     embed(x, mp) -> h : [n_nodes, 32]   the convolutions. BATCH, nightly, on the whole graph.
     score(h, e)  -> a logit             the head. ONLINE, in numpy, in the scoring API.
 
-This module owns the first. services/model_serving/src/services/gnn_head.py owns the second,
+This module owns the first. fincrime_core.scoring.gnn_head owns the second,
 reimplemented in numpy, so the scoring image never installs torch.
 """
 from __future__ import annotations

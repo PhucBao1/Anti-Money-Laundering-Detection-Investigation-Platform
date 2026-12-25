@@ -28,7 +28,7 @@ ARCHIVE_PATH = f"{DLQ_DIR}/dlq_archived.jsonl"
 KAFKA_TOPIC  = "transactions.raw"
 KAFKA_BROKERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:29092")
 SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL", "http://schema-registry:8081")
-AVRO_SCHEMA_PATH = os.getenv("AVRO_SCHEMA_PATH", "libs/schemas/avro/transaction_v2.avsc")
+AVRO_SCHEMA_PATH = os.getenv("AVRO_SCHEMA_PATH", "libs/fincrime_core/src/fincrime_core/contracts/avro/transaction_v2.avsc")
 
 # Metadata added by dlq_service.write_to_dlq() — not part of the Avro
 # contract, must be stripped before republishing to transactions.raw.

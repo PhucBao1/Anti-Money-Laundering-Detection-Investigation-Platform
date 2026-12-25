@@ -70,7 +70,7 @@ x-airflow-common:
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-../..}/pipelines/airflow/plugins:/opt/airflow/plugins
     - ingestion-data:/opt/airflow/dlq
-    - ../../libs/schemas/avro:/opt/airflow/avro:ro
+    - ../../libs/fincrime_core/src/fincrime_core/contracts/avro:/opt/airflow/avro:ro
     - /var/run/docker.sock:/var/run/docker.sock
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:

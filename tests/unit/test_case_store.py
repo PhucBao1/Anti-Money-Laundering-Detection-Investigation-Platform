@@ -18,9 +18,9 @@ tests/integration.
 
 import pytest
 
-from libs.schemas.pydantic_models.case import (
+from fincrime_core.contracts.case import (
     Case, CaseOutcome, CaseStatus, make_case_id)
-from services.case_manager.src.consumer import handle
+from case_manager.consumer import handle
 from tests.factories import decision_event
 
 
@@ -82,7 +82,7 @@ def test_the_summary_reads_as_a_triage_line():
 @pytest.mark.parametrize("decision", ["REVIEW", "BLOCK"])
 def test_review_and_block_open_a_case(monkeypatch, decision):
     opened = []
-    monkeypatch.setattr("services.case_manager.src.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.upsert",
                         lambda case: opened.append(case) or True)
 
     assert handle(audit_event(decision=decision)) is True
@@ -99,11 +99,11 @@ def test_similarity_indexing_happens_after_the_upsert_not_before(monkeypatch):
     """
     calls = []
     monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("services.case_manager.src.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.upsert",
                         lambda case: calls.append("upsert") or True)
-    monkeypatch.setattr("services.case_manager.src.consumer.investigate",
+    monkeypatch.setattr("case_manager.consumer.investigate",
                         lambda case: {"summary": "test", "citations": []})
-    monkeypatch.setattr("services.case_manager.src.consumer.semantic.index",
+    monkeypatch.setattr("case_manager.consumer.semantic.index",
                         lambda case_id, evidence: calls.append("index") or True)
 
     assert handle(audit_event(decision="BLOCK")) is True
@@ -114,11 +114,11 @@ def test_a_redelivery_does_not_re_index(monkeypatch):
     """upsert() returns False on ON CONFLICT DO NOTHING — a redelivered event must not spend
     an embedding call re-indexing evidence that is already in case_vectors."""
     monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setattr("services.case_manager.src.consumer.store.upsert", lambda case: False)
-    monkeypatch.setattr("services.case_manager.src.consumer.investigate",
+    monkeypatch.setattr("case_manager.consumer.store.upsert", lambda case: False)
+    monkeypatch.setattr("case_manager.consumer.investigate",
                         lambda case: {"summary": "test", "citations": []})
     monkeypatch.setattr(
-        "services.case_manager.src.consumer.semantic.index",
+        "case_manager.consumer.semantic.index",
         lambda case_id, evidence: pytest.fail("a redelivery must not re-index"))
 
     assert handle(audit_event(decision="BLOCK")) is False
@@ -130,13 +130,13 @@ def test_an_approval_does_not_open_a_case(monkeypatch):
     that do not — the opposite of the job. They are still AUDITED: gold.fraud_audit keeps
     every one, which is what makes an approval-that-was-laundering replayable later.
     """
-    monkeypatch.setattr("services.case_manager.src.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.upsert",
                         lambda case: pytest.fail("an approval must not open a case"))
     assert handle(audit_event(decision="APPROVE")) is False
 
 
 def test_a_shadow_score_is_not_a_decision(monkeypatch):
-    monkeypatch.setattr("services.case_manager.src.consumer.store.upsert",
+    monkeypatch.setattr("case_manager.consumer.store.upsert",
                         lambda case: pytest.fail("a shadow score must not open a case"))
     assert handle(audit_event(event_type="shadow")) is False
 
@@ -150,7 +150,7 @@ def test_the_outcome_taxonomy_separates_what_teaches_from_what_does_not():
     import ast
     import inspect
 
-    from services.case_manager.src import store
+    from case_manager import store
 
     teaches = {CaseOutcome.CONFIRMED, CaseOutcome.FALSE_POSITIVE}
     silent = {CaseOutcome.INCONCLUSIVE, CaseOutcome.ESCALATED}
@@ -180,7 +180,7 @@ def test_a_redelivery_must_not_overwrite_a_verdict():
     """
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "services" / "case_manager" /
-              "src" / "store.py").read_text()
+              "src" / "case_manager" / "store.py").read_text()
 
     insert = source.split("def upsert")[1]
     assert "ON CONFLICT (case_id) DO NOTHING" in insert

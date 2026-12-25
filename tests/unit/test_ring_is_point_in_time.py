@@ -23,9 +23,9 @@ and it was nearly repeated. So the rule is pinned here:
 import ast
 import inspect
 
-from libs.features.aml import FEATURE_COLUMNS, GRAPH_FEATURE_COLUMNS
-from libs.schemas.pydantic_models.case import Case
-from services.case_manager.src import consumer, graph
+from fincrime_core.features.aml import FEATURE_COLUMNS, GRAPH_FEATURE_COLUMNS
+from fincrime_core.contracts.case import Case
+from case_manager import consumer, graph
 from tests.factories import decision_event
 
 
@@ -116,8 +116,8 @@ def test_the_ring_check_is_not_on_the_scoring_path():
     ~12,000 transfers the model already flagged, after the payment has been decided — not on all
     31.9M, and not while a customer waits.
     """
-    import services.model_serving.src.services.ensemble_service as scoring
-    import services.model_serving.src.services.inference_service as inference
+    import model_serving.services.ensemble_service as scoring
+    import model_serving.services.inference_service as inference
 
     for module in (scoring, inference):
         source = inspect.getsource(module)

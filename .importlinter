@@ -1,0 +1,72 @@
+# Which layer may import which. Run: make lint
+[importlinter]
+root_packages =
+    fincrime_core
+    ingestion_api
+    model_serving
+    streaming_engine
+    feature_materializer
+    case_manager
+    ml
+    pipelines
+    tools
+
+[importlinter:contract:core-is-the-bottom]
+name = fincrime_core imports nothing above it
+type = forbidden
+source_modules =
+    fincrime_core
+forbidden_modules =
+    ingestion_api
+    model_serving
+    streaming_engine
+    feature_materializer
+    case_manager
+    ml
+    pipelines
+    tools
+
+[importlinter:contract:services-are-independent]
+name = Services talk over HTTP and Kafka, never by import
+type = independence
+modules =
+    ingestion_api
+    model_serving
+    streaming_engine
+    feature_materializer
+    case_manager
+
+[importlinter:contract:services-do-not-import-offline-code]
+name = Services do not import training, pipelines or tools
+type = forbidden
+source_modules =
+    ingestion_api
+    model_serving
+    streaming_engine
+    feature_materializer
+    case_manager
+forbidden_modules =
+    ml
+    pipelines
+    tools
+
+[importlinter:contract:ml-and-pipelines]
+name = Training and pipelines are independent
+type = independence
+modules =
+    ml
+    pipelines
+
+[importlinter:contract:nobody-imports-tools]
+name = Nobody imports developer tools
+type = forbidden
+source_modules =
+    ml
+    pipelines
+forbidden_modules =
+    tools
+    ingestion_api
+    model_serving
+    streaming_engine
+    feature_materializer
+    case_manager

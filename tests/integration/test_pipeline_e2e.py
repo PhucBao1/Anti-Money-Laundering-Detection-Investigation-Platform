@@ -21,8 +21,8 @@ def test_ready_reports_whether_the_model_is_loaded(serving_app):
 
 
 def test_not_ready_without_a_model(serving_app, monkeypatch):
-    from services.model_serving.src.core.config import settings
-    from services.model_serving.src.services import ensemble_service
+    from model_serving.core.config import settings
+    from model_serving.services import ensemble_service
     monkeypatch.setattr(settings, "MODEL_SOURCE", "file")
     monkeypatch.setattr(settings, "AML_MODEL_PATH", "/nonexistent/aml_lgbm.pkl")
     monkeypatch.setattr(ensemble_service, "_bundle", None)
@@ -64,7 +64,7 @@ def test_the_response_carries_an_explanation(serving_app):
         "model_risk", "model_score", "gbm_margin", "gbm_risk", "gnn_margin", "gnn_risk",
         "rule_score"}
     # SHAP over the real LightGBM: every named feature must be one the model has.
-    from libs.features.aml import FEATURE_COLUMNS
+    from fincrime_core.features.aml import FEATURE_COLUMNS
     assert all(f["feature"] in FEATURE_COLUMNS for f in body["top_features"])
 
 

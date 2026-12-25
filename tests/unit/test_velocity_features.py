@@ -158,19 +158,19 @@ def test_feature_names_match_the_redis_fields():
     The model consumes these keys whether they came from here or from the online store.
     A rename on one side alone is silent: the missing key falls back to its default.
     """
-    from services.feature_materializer.src.redis_sink import RedisFeatureSink
+    from feature_materializer.redis_sink import RedisFeatureSink
     assert set(VELOCITY_FEATURES) <= RedisFeatureSink.ALLOWED_FIELDS
 
 
 def test_the_three_feature_lists_agree():
     """
-    `ml.aml.config` names the training columns, `libs.features.aml` names the serving
+    `ml.aml.config` names the training columns, `fincrime_core.features.aml` names the serving
     ones, and `ml.aml.velocity` names what this module produces. A rename in one place
     is silent: `build_features` fills the missing column with 0.0 and the model quietly
     scores every transaction as if the account had been idle for an hour.
     """
     import ml.aml.config as config
-    from libs.features.aml import (
+    from fincrime_core.features.aml import (
         FEATURE_COLUMNS, RECEIVER_FANIN_COLUMNS, SENDER_VELOCITY_COLUMNS)
 
     assert FEATURE_COLUMNS == config.EDGE_FEATURES
@@ -180,8 +180,8 @@ def test_the_three_feature_lists_agree():
 
 def test_serving_reads_fan_in_from_the_receivers_hash(monkeypatch):
     """Fan-in is stored under the receiver's key; the sender's hash holds somebody else's."""
-    from services.model_serving.src.services import feature_service
-    from services.model_serving.src.utils.feature_validator import DEFAULT_VELOCITY_FEATURES
+    from model_serving.services import feature_service
+    from model_serving.utils.feature_validator import DEFAULT_VELOCITY_FEATURES
 
     hashes = {"SRC": {"distinct_receivers_1h": 7, "distinct_senders_1h": 99},
               "DST": {"distinct_receivers_1h": 99, "distinct_senders_1h": 5}}

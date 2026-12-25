@@ -14,7 +14,6 @@ LEAKAGE DISCIPLINE (why the code looks the way it does)
    to val/test. Fitting either on the full frame leaks the test-period distribution.
 
 3. No target encoding; raw identifiers (src/dst) are graph keys, never features.
-   See ml.evaluation.leakage_audit.
 
 4. Temporal 3-way split, past -> future:
        train -> fit
@@ -42,7 +41,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from libs.schemas.contract import ID_FIELDS
+from fincrime_core.contracts.ids import ID_FIELDS
 from ml.aml import config as C
 from ml.aml.velocity import add_velocity_features
 

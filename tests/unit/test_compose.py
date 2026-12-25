@@ -225,7 +225,7 @@ def test_the_makefile_starts_only_the_streaming_path_by_default():
 
 
 def test_the_flink_submitter_gets_every_variable_the_job_requires():
-    sql = (REPO / "services" / "streaming_engine" / "core" / "sql").rglob("*.sql")
+    sql = (REPO / "services" / "streaming_engine" / "src").rglob("*.sql")
     required = {name for path in sql for name in re.findall(r"\$\{(\w+)\}", path.read_text())}
     # main.py fills these in itself.
     required -= {"KAFKA_SECURITY_PROTOCOL", "KAFKA_SASL_MECHANISM", "KAFKA_SASL_JAAS_CONFIG"}

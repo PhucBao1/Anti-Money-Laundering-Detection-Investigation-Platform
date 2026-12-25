@@ -2,7 +2,7 @@ FROM python:3.10-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH="/app"
+    PYTHONPATH="/app/libs/fincrime_core/src:/app/services/feature_materializer/src"
 
 RUN useradd -m appuser
 
@@ -17,4 +17,4 @@ COPY --chown=appuser:appuser services/feature_materializer/ /app/services/featur
 
 USER appuser
 
-CMD ["python", "-m", "services.feature_materializer.src.main"]
+CMD ["python", "-m", "feature_materializer.main"]

@@ -70,7 +70,7 @@ docker build -t $ACR/case-manager:latest -f services/case_manager/Dockerfile   .
 # create the schema + load the RAG corpus once (admin creds are in Key Vault):
 PGHOST=$(terraform output -raw postgres_fqdn)
 # psql "postgresql://amladmin:<from-key-vault>@$PGHOST:5432/fraud_cases?sslmode=require" ...
-# then: python -m services.case_manager.src.regulatory   (CASES_DSN pointed at $PGHOST)
+# then: python -m case_manager.regulatory   (CASES_DSN pointed at $PGHOST)
 ```
 
 ## Measure

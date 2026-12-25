@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.providers.docker.operators.docker import DockerOperator
 
-from platform_env import NETWORK, bind
+from platform_env import NETWORK, PYTHONPATH, bind
 
 # torch + pyarrow + redis. NOT the Spark image: the convolutions are a tensor job, not a SQL
 # one. And not the serving image, which deliberately carries no torch at all.
@@ -63,12 +63,12 @@ def gnn_task(dag, task_id, command, memory='8g'):
         network_mode=NETWORK,
         mount_tmp_dir=False,
         mounts=[
-            bind('ml'), bind('libs'), bind('tools'), bind('data'),
+            bind('ml'), bind('libs'), bind('pipelines'), bind('data'),
             # The checkpoint comes in here and the embeddings parquet goes out.
             bind('artifacts', read_only=False),
         ],
         environment={
-            'PYTHONPATH': '/opt/workspace',
+            'PYTHONPATH': PYTHONPATH,
             # `fraud-redis`, never `redis`. data-network is EXTERNAL and shared, and another
             # project already claimed the alias `redis` on it — our services read that project's
             # keyspace for an entire session, with no error raised anywhere.
@@ -120,7 +120,7 @@ with DAG(
     materialize = gnn_task(
         dag, 'materialize_to_redis',
         command=(
-            'python tools/materialize_gnn_embeddings.py '
+            'python pipelines/jobs/materialize_gnn_embeddings.py '
             '--embeddings /opt/workspace/artifacts/aml_gnn_embeddings.parquet'
         ),
         memory='2g',
@@ -132,7 +132,7 @@ with DAG(
     verify = gnn_task(
         dag, 'verify_serving_can_read_them',
         command=(
-            'python /opt/workspace/tools/verify_embeddings_in_redis.py'
+            'python pipelines/jobs/verify_embeddings_in_redis.py'
         ),
         memory='512m',
     )

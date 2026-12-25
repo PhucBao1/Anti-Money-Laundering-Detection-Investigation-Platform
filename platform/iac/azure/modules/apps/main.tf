@@ -418,7 +418,7 @@ resource "azurerm_container_app" "case_manager_consumer" {
       image   = "${var.acr_login_server}/case-manager:${var.image_tag}"
       cpu     = 0.5
       memory  = "1Gi"
-      command = ["python", "-m", "services.case_manager.src.consumer"]
+      command = ["python", "-m", "case_manager.consumer"]
 
       env {
         name        = "CASES_DSN"
@@ -735,7 +735,7 @@ resource "azurerm_container_app" "streaming_engine" {
       # that gets 4Gi (PyFlink's embedded MiniCluster + RocksDB state, no separate TaskManager).
       cpu     = 2.0
       memory  = "4Gi"
-      command = ["python3", "services/streaming_engine/src/main.py"]
+      command = ["python3", "services/streaming_engine/src/streaming_engine/main.py"]
 
       env {
         name  = "KAFKA_BOOTSTRAP_SERVERS"
@@ -890,7 +890,7 @@ resource "azurerm_container_app_job" "gnn_materialize" {
       cpu    = 1.0
       memory = "2Gi"
       # The image's own ENTRYPOINT/CMD runs uvicorn; override it to run the batch script instead.
-      command = ["python", "-m", "tools.materialize_gnn_embeddings",
+      command = ["python", "-m", "pipelines.jobs.materialize_gnn_embeddings",
       "--embeddings", "/mnt/gnn/embeddings.parquet"]
 
       env {

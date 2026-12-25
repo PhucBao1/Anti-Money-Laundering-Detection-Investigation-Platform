@@ -15,6 +15,9 @@ COMPOSE_DIR := platform/compose
 COMPOSE := docker compose --env-file .env -p fincrime
 
 compose_file = -f $(COMPOSE_DIR)/docker-compose.$(1).yml
+# First-party packages, for everything that runs on the host.
+export PYTHONPATH := .:libs/fincrime_core/src:$(subst $() $(),:,$(wildcard services/*/src))
+
 CORE    := $(call compose_file,infra) $(call compose_file,apps) $(call compose_file,cases)
 MONITOR := $(call compose_file,monitor)
 BATCH   := $(call compose_file,batch)
@@ -60,7 +63,7 @@ bootstrap:
 # A stand-in model for a machine without the real one. Its scores mean nothing. The empty chunks
 # file only lets the case-manager image build.
 dev-model:
-	PYTHONPATH=. python tools/make_dev_model.py
+	python tools/make_dev_model.py
 	@mkdir -p data/regulatory && touch data/regulatory/chunks.jsonl
 
 lock:
@@ -101,7 +104,7 @@ logs:
 
 # These run on the host, so they use the published ports from .env.
 RUN_WITH_ENV = set -a; . ./.env; set +a; \
-	export REDIS_HOST=localhost REDIS_PORT="$$REDIS_HOST_PORT" PYTHONPATH=.;
+	export REDIS_HOST=localhost REDIS_PORT="$$REDIS_HOST_PORT";
 
 # Block until every service is actually ready to serve, not merely started. Run this
 # after `make up` before a demo or the E2E tests, or they race the platform coming up.
@@ -143,13 +146,13 @@ SPARK_IMAGE := apache/spark:3.5.1
 ICEBERG_PKG := org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1
 SPARK_RUN    = docker run --rm --user root \
 	-v "$(PWD)":/w -v $(WAREHOUSE):$(WAREHOUSE) -v "$(HOME)/.ivy2":/root/.ivy2 -w /w \
-	-e ICEBERG_CATALOG_TYPE=hadoop -e ICEBERG_WAREHOUSE=$(WAREHOUSE) -e PYTHONPATH=/w \
+	-e ICEBERG_CATALOG_TYPE=hadoop -e ICEBERG_WAREHOUSE=$(WAREHOUSE) -e PYTHONPATH=/w:/w/libs/fincrime_core/src \
 	$(SPARK_IMAGE) /opt/spark/bin/spark-submit --master 'local[2]' \
 	--conf spark.jars.ivy=/root/.ivy2 --packages $(ICEBERG_PKG)
 
 seed-bronze:
 	@mkdir -p $(WAREHOUSE) && chmod 777 $(WAREHOUSE)
-	$(SPARK_RUN) tools/seed_bronze.py --rows $(or $(ROWS),200000) --warehouse $(WAREHOUSE)
+	$(SPARK_RUN) pipelines/jobs/seed_bronze.py --rows $(or $(ROWS),200000) --warehouse $(WAREHOUSE)
 
 medallion: seed-bronze
 	$(SPARK_RUN) pipelines/spark/bronze_to_silver.py
@@ -177,6 +180,7 @@ format:
 
 lint:
 	ruff check services/ tools/ pipelines/ ml/ libs/ tests/
+	lint-imports
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +

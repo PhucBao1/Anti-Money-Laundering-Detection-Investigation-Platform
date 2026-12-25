@@ -7,8 +7,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from libs.schemas.pydantic_models.case import Case, CaseOutcome, CaseStatus
-from services.case_manager.src import api, auth
+from fincrime_core.contracts.case import Case, CaseOutcome, CaseStatus
+from case_manager import api, auth
 
 ISSUER = "http://localhost:8180/realms/fincrime"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)

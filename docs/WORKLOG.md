@@ -4,6 +4,34 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Đêm, bước 2: sắp lại cấu trúc
+
+**Đã làm**
+- `libs/` thành package `fincrime_core`: `contracts`, `features`, `scoring`, `observability`, `lakehouse`. `Calibrator`, `MarginRanker`, `GNNHead` nằm trong `scoring`.
+- Mỗi service là một package riêng ở `services/<tên>/src/<tên>/`.
+- Job chạy định kỳ chuyển từ `tools/` sang `pipelines/jobs/`; cổng duyệt model sang `ml/gates/`; bộ chấm agent vào `case_manager/eval/gate.py`. `tools/` chỉ còn công cụ cho dev.
+- Xóa 15 module chết, gồm `tools/chaos_simulator` (còn tạo giao dịch kiểu dự án cũ). Bỏ 27 MB JAR khỏi git, tải lúc build và đối chiếu mã băm.
+- `.importlinter` có 5 luật, chạy trong `make lint` và CI.
+
+**Quyết định**
+- File model cũ nhớ đường dẫn cũ. Thay vì để lại hai file shim, `fincrime_core.scoring.bundle` ánh xạ đường dẫn cũ đúng trong lúc nạp.
+- Image chấm điểm không còn chứa code train, chỉ còn cấu hình Feast.
+- Chưa tạo `settings/` vì chưa có gì dùng chung.
+
+**Phát hiện, đã sửa**
+- Azure chạy `tools.materialize_gnn_embeddings` trên image chấm điểm, nhưng image đó chưa từng chứa file này.
+- Hàm gọi LLM không có test: xóa mất `return` mà mọi test vẫn đạt. Đã thêm test.
+
+**Kiểm tra**
+- Model thật chấm 2.000 đầu vào: kết quả trùng từng bit trước và sau khi dời.
+- `import-linter`: 5 luật đạt, 0 vi phạm. Cố ý thêm hai import sai thì luật báo đúng.
+- `make e2e` 7/7, `make e2e-outages` 5/5 với image mới. Flink chạy đủ 18 tác vụ với cấu trúc mới.
+
+**Còn lại**
+- Test vẫn nằm chung ở `tests/`; chưa chia theo service, CI chưa chạy theo phần bị ảnh hưởng.
+
+---
+
 ## 2026-12-25 · Đêm, bước 1: nền chạy được
 
 **Đã làm**

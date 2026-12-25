@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def db():
-    from services.case_manager.src import store
+    from case_manager import store
 
     try:
         conn = psycopg2.connect(DSN)
@@ -43,7 +43,7 @@ def db():
 
 
 def _case(**overrides):
-    from libs.schemas.pydantic_models.case import Case
+    from fincrime_core.contracts.case import Case
 
     base = dict(
         case_id="test_roundtrip_001",
@@ -91,7 +91,7 @@ def test_a_case_with_neither_still_opens(db):
 
 
 def test_the_transfer_and_missing_inputs_survive_the_round_trip(db):
-    from libs.schemas.pydantic_models.case import Case
+    from fincrime_core.contracts.case import Case
     from tests.factories import decision_event
 
     case = Case.from_audit_event(decision_event(

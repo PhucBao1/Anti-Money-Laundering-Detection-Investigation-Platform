@@ -92,7 +92,7 @@ import joblib  # noqa: E402
 
 bundle = joblib.load("aml_lgbm_temporal.pkl")
 metrics = json.load(open("aml_lgbm_temporal_metrics.json"))
-from libs.features.aml import GRAPH_FEATURE_COLUMNS  # noqa: E402
+from fincrime_core.features.aml import GRAPH_FEATURE_COLUMNS  # noqa: E402
 
 print("\n" + "=" * 60)
 assert bundle["feature_columns"] == list(GRAPH_FEATURE_COLUMNS)

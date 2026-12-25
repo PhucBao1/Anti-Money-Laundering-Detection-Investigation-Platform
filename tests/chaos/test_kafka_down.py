@@ -6,7 +6,7 @@ the audit log would turn a logging outage into a payments outage — but the los
 real and must be visible, not swallowed into nothing.
 """
 
-from services.model_serving.src.services import inference_service
+from model_serving.services import inference_service
 from tests.conftest import requires_model
 
 pytestmark = requires_model
@@ -38,7 +38,7 @@ def test_a_lost_audit_event_is_counted(serving_app, monkeypatch):
     The decision ships, but the compliance record has a hole in it. Swallowing that
     silently is how an audit gap survives to the next regulator visit.
     """
-    from services.model_serving.src.core.metrics import AUDIT_PUBLISH_FAILURES
+    from model_serving.core.metrics import AUDIT_PUBLISH_FAILURES
 
     before = AUDIT_PUBLISH_FAILURES._value.get()
     monkeypatch.setattr(inference_service, "send_fraud_alert",

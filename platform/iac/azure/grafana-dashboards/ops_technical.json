@@ -1,6 +1,6 @@
 {
   "title": "AML Platform \u2014 Ops / Technical",
-  "description": "RPS, latency, error rate, and inter-service dependency calls \u2014 auto-captured by the Azure Monitor OpenTelemetry exporter (libs/observability/tracing.py), no custom instrumentation. Data source: Azure Monitor (Application Insights), built into Managed Grafana \u2014 select it once on import.",
+  "description": "RPS, latency, error rate, and inter-service dependency calls \u2014 auto-captured by the Azure Monitor OpenTelemetry exporter (libs/fincrime_core/src/fincrime_core/observability/tracing.py), no custom instrumentation. Data source: Azure Monitor (Application Insights), built into Managed Grafana \u2014 select it once on import.",
   "tags": [
     "aml-platform",
     "ops"

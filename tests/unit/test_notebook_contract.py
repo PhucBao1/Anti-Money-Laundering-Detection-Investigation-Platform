@@ -3,7 +3,7 @@ The notebook trains on Kaggle; the platform serves on this machine. They must ag
 
 Kaggle cannot import this repo, so the notebook carries its own copy of the feature list. That
 copy is the artifact's contract — `feature_columns` in the bundle — and `model_registry.validate`
-checks it character by character against `libs/features/aml.py`.
+checks it character by character against `libs/fincrime_core/src/fincrime_core/features/aml.py`.
 
 A drift here is expensive in a way nothing else is: the user runs a three-hour fit, downloads the
 bundle, and the import refuses it. Or worse — the names line up and the ORDER does not, in which
@@ -16,7 +16,7 @@ import ast
 import json
 from pathlib import Path
 
-from libs.features.aml import (
+from fincrime_core.features.aml import (
     CATEGORICAL_COLUMNS,
     FEATURE_COLUMNS,
     GRAPH_COLUMNS,
@@ -49,7 +49,7 @@ def _constants() -> dict:
 def test_the_notebook_and_the_platform_build_the_same_27_features():
     nb = _constants()
     assert nb["EDGE_FEATURES"] == FEATURE_COLUMNS, (
-        "the notebook's 27 transaction features have drifted from libs/features/aml.py — the "
+        "the notebook's 27 transaction features have drifted from libs/fincrime_core/src/fincrime_core/features/aml.py — the "
         "bundle it exports would be refused by the registry, after a three-hour fit")
 
 

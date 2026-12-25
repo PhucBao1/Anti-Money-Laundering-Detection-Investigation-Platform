@@ -72,7 +72,7 @@ def graph():
 
 
 def test_a_ring_that_closes_in_time_is_found(graph):
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     rings = g.cycles_through("T_A", max_hops=6, window_days=7)
     assert rings, "the planted ring was not found"
@@ -92,14 +92,14 @@ def test_two_companies_trading_both_ways_are_not_a_ring(graph):
     in TIME: the return leg predates the outbound. Without the time clause this comes back as a
     laundering ring, and so do millions of others.
     """
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     assert g.cycles_through("T_X", max_hops=4, window_days=30) == []
 
 
 def test_a_ring_outside_the_window_is_not_a_ring(graph):
     """Three weeks is not a ring, it is a supply chain."""
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     assert g.cycles_through("T_A", max_hops=6, window_days=1) == []
 
@@ -110,7 +110,7 @@ def test_the_narrative_is_something_a_compliance_officer_can_file(graph):
     down. This has to say what HAPPENED — and it has to be true before any language model is
     asked to write about it.
     """
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     summary = g.ring_summary("T_A")
     narrative = summary["narrative"]
@@ -123,7 +123,7 @@ def test_the_narrative_is_something_a_compliance_officer_can_file(graph):
 
 
 def test_an_account_on_no_ring_says_so_plainly(graph):
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     assert "no ring" in g.ring_summary("T_X")["narrative"]
 
@@ -133,7 +133,7 @@ def test_the_shortest_path_is_a_question_sql_cannot_ask(graph):
     The length of the answer is not known before it is found. A recursive CTE over 63.8M edges
     does not come back; a traversal follows four pointers.
     """
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     paths = g.shortest_path_between("T_A", "T_D")
     assert paths
@@ -143,7 +143,7 @@ def test_the_shortest_path_is_a_question_sql_cannot_ask(graph):
 
 def test_a_path_that_runs_backwards_in_time_is_not_a_path(graph):
     """T_Y paid T_X in August; T_X paid T_Y in September. There is no forward route Y -> X."""
-    from services.case_manager.src import graph as g
+    from case_manager import graph as g
 
     assert g.shortest_path_between("T_Y", "T_X") == [] or all(
         p["hops"] == 1 for p in g.shortest_path_between("T_Y", "T_X"))

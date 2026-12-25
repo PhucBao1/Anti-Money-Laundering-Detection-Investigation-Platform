@@ -18,11 +18,13 @@ from pathlib import Path
 import fastavro
 import pytest
 
+from fincrime_core.contracts.avro import TRANSACTION_SCHEMA
+
 REPO = Path(__file__).resolve().parents[2]
-MODULE = REPO / "tools" / "replay_from_silver.py"
+MODULE = REPO / "pipelines" / "jobs" / "replay_from_silver.py"
 
 AVRO_SCHEMA = fastavro.parse_schema(
-    json.loads((REPO / "libs" / "schemas" / "avro" / "transaction_v2.avsc").read_text()))
+    json.loads(TRANSACTION_SCHEMA.read_text()))
 
 
 @pytest.fixture(scope="module")

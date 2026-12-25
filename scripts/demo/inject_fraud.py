@@ -27,7 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from services.feature_materializer.src.redis_sink import RedisFeatureSink  # noqa: E402
+from feature_materializer.redis_sink import RedisFeatureSink  # noqa: E402
 
 # A mule mid gather-scatter: fills up from many senders, sprays out to many receivers,
 # crossing banks every time, in the last hour. These are the shapes the model was

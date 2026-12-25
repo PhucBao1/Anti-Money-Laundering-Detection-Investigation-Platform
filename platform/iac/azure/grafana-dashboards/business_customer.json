@@ -1,6 +1,6 @@
 {
   "title": "AML Platform \u2014 Business / Customer Impact",
-  "description": "Block rate, fraud caught, customer friction \u2014 read from the aml.* span attributes set in services/model_serving/src/services/inference_service.py:decide(), riding the same request span Application Insights already captures. No separate event pipeline. Data source: Azure Monitor (Application Insights).",
+  "description": "Block rate, fraud caught, customer friction \u2014 read from the aml.* span attributes set in services/model_serving/src/model_serving/services/inference_service.py:decide(), riding the same request span Application Insights already captures. No separate event pipeline. Data source: Azure Monitor (Application Insights).",
   "tags": [
     "aml-platform",
     "business"

@@ -3,7 +3,7 @@
 --
 -- Until now this model selected from a `fraud_alerts` table that nothing wrote —
 -- the Flink job only ever published alerts to a Kafka topic. The Iceberg sink was
--- added in services/streaming_engine/core/sql/sink/fraud_alerts_iceberg_sink.sql.
+-- added in services/streaming_engine/src/streaming_engine/sql/sink/fraud_alerts_iceberg_sink.sql.
 WITH source AS (
     SELECT * FROM {{ source('lakehouse', 'fraud_alerts') }}
 )

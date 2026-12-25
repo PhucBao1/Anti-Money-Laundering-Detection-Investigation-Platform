@@ -13,8 +13,8 @@ import pytest
 
 pytest.importorskip("langgraph")
 
-from libs.schemas.pydantic_models.case import Case         # noqa: E402
-from services.case_manager.src import agent                # noqa: E402
+from fincrime_core.contracts.case import Case         # noqa: E402
+from case_manager import agent                # noqa: E402
 from tests.factories import decision_event
 
 SENDER = "0121523_80D1BD2F0"
@@ -66,7 +66,7 @@ def _run_with(monkeypatch, drafts):
             return out
         raise AssertionError(f"unrecognised system prompt: {system[:60]!r}")
 
-    monkeypatch.setattr("services.case_manager.src.llm.complete_with", complete_with)
+    monkeypatch.setattr("case_manager.llm.complete_with", complete_with)
     agent._GRAPH = None                       # rebuild, so a stubbed complete_with is picked up
     return agent.investigate(_case()), calls
 
@@ -123,6 +123,6 @@ def test_a_dead_model_server_does_not_lose_the_case(monkeypatch):
     def explode(_system, _content):
         raise ConnectionError("ollama is not up")
 
-    monkeypatch.setattr("services.case_manager.src.llm.complete_with", explode)
+    monkeypatch.setattr("case_manager.llm.complete_with", explode)
     agent._GRAPH = None
     assert agent.investigate(_case()) is None      # no exception escapes

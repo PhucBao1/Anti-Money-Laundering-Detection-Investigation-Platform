@@ -20,7 +20,7 @@ crash; it scores. These tests hold it against PyTorch itself, so "subtly not" ca
 import numpy as np
 import pytest
 
-from services.model_serving.src.services.gnn_head import GNNHead
+from fincrime_core.scoring.gnn_head import GNNHead
 
 torch = pytest.importorskip("torch", reason="the parity tests need the model they mirror")
 

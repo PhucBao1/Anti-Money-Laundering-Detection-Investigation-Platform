@@ -31,7 +31,7 @@ RUN python3 -m pip install --no-cache-dir -r /tmp/requirements.txt
 # 3. [QUAN TRỌNG] Đóng gói toàn bộ code vào trong Image.
 COPY ./pipelines /opt/workspace/pipelines
 COPY ./libs /opt/workspace/libs
-ENV PYTHONPATH=/opt/workspace
+ENV PYTHONPATH=/opt/workspace:/opt/workspace/libs/fincrime_core/src
 
 # Copy entrypoint của bạn
 COPY pipelines/spark/docker/entrypoint.sh /entrypoint.sh

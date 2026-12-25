@@ -18,7 +18,7 @@ sources:
         schema: gold
         description: >
           Alerting 1-hour windows written by the Flink job
-          (services/streaming_engine/core/sql/sink/fraud_alerts_iceberg_sink.sql).
+          (services/streaming_engine/src/streaming_engine/sql/sink/fraud_alerts_iceberg_sink.sql).
           LOW_RISK windows are filtered out before the insert.
 
       - name: fraud_audit

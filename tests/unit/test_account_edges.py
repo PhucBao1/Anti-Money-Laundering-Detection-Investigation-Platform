@@ -124,7 +124,7 @@ def test_the_investigation_query_filters_one_column_not_two():
     import ast
     import inspect
 
-    from services.case_manager.src import lakehouse
+    from case_manager import lakehouse
 
     # The CODE, not the prose. `_transfers` documents the OR precisely in order to explain why
     # it is gone, so a naive text search finds the very string it is checking for — the same

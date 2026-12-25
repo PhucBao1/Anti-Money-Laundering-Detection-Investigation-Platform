@@ -20,10 +20,10 @@ RUN pip install --no-cache-dir \
         scikit-learn==1.6.1 \
         redis==5.0.4
 
-# The code is bind-mounted read-only by the DAG (ml/, libs/, tools/), so nothing is COPY'd in.
+# The code is bind-mounted read-only by the DAG (ml/, libs/, pipelines/), so nothing is COPY'd in.
 # That keeps the image stable across code changes — this platform has already served a stale
 # model for a day because an image was older than the code that was supposed to be in it.
-ENV PYTHONPATH=/opt/workspace \
+ENV PYTHONPATH=/opt/workspace:/opt/workspace/libs/fincrime_core/src \
     PYTHONUNBUFFERED=1
 
 # No CMD. Every task in the DAG passes its own command, and a default here would be a fourth
