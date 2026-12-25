@@ -127,6 +127,11 @@ const PROBLEMS: Record<string, string> = {
   already_answered: "Câu hỏi này đã có trả lời.",
   unavailable: "Hệ thống vụ việc tạm thời không trả lời. Thử lại sau ít phút.",
   no_transfers: "Chưa tra được lịch sử giao dịch. Bạn vẫn kết luận được bằng các giao dịch trong vụ việc.",
+  own_rules: "Bạn đã tham gia sửa bản luật này nên phải để quản lý khác duyệt.",
+  simulate_again: "Bản luật đang bật vừa đổi, nên kết quả chạy thử không còn đúng. Chạy thử lại.",
+  no_change: "Bản này giống hệt bản đang bật.",
+  bad_rules: "Có ngưỡng không hợp lệ.",
+  no_history: "Chưa có dữ liệu để chạy thử. Nhờ quản trị chạy `make rule-history`.",
   sign_in: "Phiên đăng nhập đã hết. Tải lại trang để đăng nhập.",
 };
 
@@ -145,7 +150,9 @@ const ACTIONS: Record<string, string> = {
   view: "Xem vụ việc", view_evidence: "Xem bằng chứng", view_scores: "Xem điểm", view_timeline: "Xem diễn biến",
   view_audit: "Xem nhật ký", view_party: "Xem khách hàng", view_account: "Xem tài khoản",
   view_graph: "Xem dòng tiền", view_queue: "Xem hàng đợi", reveal_account: "Mở số tài khoản",
-  transfer: "Giao dịch bị cảnh báo",
+  transfer: "Giao dịch bị cảnh báo", rules_draft: "Tạo bản luật nháp", rules_edit: "Sửa luật",
+  rules_simulate: "Chạy thử luật", rules_submit: "Gửi duyệt luật", rules_approve: "Duyệt luật",
+  rules_return: "Trả lại bản luật", rules_discard: "Bỏ bản luật nháp",
 };
 
 export function actionText(action: string): string {

@@ -6,6 +6,7 @@ in the audit log. Rules about who may do what live in workflow.py and views.py.
 from __future__ import annotations
 
 import logging
+import threading
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -19,8 +20,9 @@ from pydantic import BaseModel, ConfigDict
 
 from fincrime_core.observability.tracing import setup_tracing
 from fincrime_core.contracts.case import Case
-from case_manager import (audit, auth, lakehouse, parties, qa, schemas, staff, store, views,
-                          workflow)
+from fincrime_core.rules import Edits
+from case_manager import (audit, auth, lakehouse, parties, qa, rules, schemas, simulation, staff,
+                          store, views, workflow)
 from case_manager.auth import AML_READERS, Role, User
 
 logger = logging.getLogger(__name__)
@@ -31,7 +33,11 @@ async def lifespan(_: FastAPI):
     # Fail at startup, not on the first request.
     auth.get_verifier()
     store.init_schema()
+    rules.ensure_first()
+    stop = threading.Event()
+    threading.Thread(target=rules.keep_published, args=(stop,), daemon=True).start()
     yield
+    stop.set()
 
 
 app = FastAPI(lifespan=lifespan,
@@ -78,6 +84,12 @@ def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResp
 def transfers_unavailable(_: Request, exc: lakehouse.Unavailable) -> JSONResponse:
     logger.warning("transfer store unavailable: %s", exc)
     return JSONResponse({"detail": "transfer history unavailable", "code": "no_transfers", "words": []}, status_code=503)
+
+
+@app.exception_handler(simulation.Unavailable)
+def history_unavailable(_: Request, exc: simulation.Unavailable) -> JSONResponse:
+    logger.warning("rule history unavailable: %s", exc)
+    return JSONResponse({"detail": "no history to replay", "code": "no_history", "words": []}, status_code=503)
 
 
 @app.exception_handler(workflow.Refused)
@@ -147,6 +159,23 @@ class BranchQuestion(Change):
 
 class BranchAnswer(Body):
     answer: str
+
+
+class RulesDraft(Body):
+    based_on: int
+
+
+class RulesChange(Body):
+    # The revision the caller was looking at.
+    revision: int
+
+
+class RulesEdit(RulesChange):
+    edits: Edits
+
+
+class RulesReason(RulesChange):
+    reason: str
 
 
 class Question(Body):
@@ -420,6 +449,64 @@ def path_between(source: str, target: str, max_hops: int = Query(8, ge=1, le=8),
     audit.record_now(user, "view_path", account=source, target=target)
     return {"source": source, "target": target,
             "paths": graph.shortest_path_between(source, target, max_hops)}
+
+
+manager = allowed(Role.DETECTION_MANAGER)
+
+
+@router.get("/rules", response_model=list[schemas.RulesSummary])
+def list_rules(_: User = Depends(allowed(Role.DETECTION_MANAGER, Role.AUDITOR))):
+    """Return every version of the rules, newest first."""
+    return rules.versions()
+
+
+@router.get("/rules/{version}", response_model=schemas.RulesVersion)
+def get_rules(version: int,
+              user: User = Depends(allowed(Role.DETECTION_MANAGER, Role.AUDITOR))):
+    """Return one version, the one it came from, and its simulation."""
+    return rules.get(version, user)
+
+
+@router.post("/rules", response_model=schemas.RulesSummary, status_code=201)
+def draft_rules(body: RulesDraft, user: User = Depends(manager)):
+    """Start a new version from an existing one."""
+    return rules.draft(body.based_on, user)
+
+
+@router.post("/rules/{version}:edit", response_model=schemas.RulesSummary)
+def edit_rules(version: int, body: RulesEdit, user: User = Depends(manager)):
+    """Change numbers, relative to the version this one is based on."""
+    return rules.edit(version, body.revision, body.edits, user)
+
+
+@router.post("/rules/{version}:simulate", response_model=schemas.RulesSummary)
+def simulate_rules(version: int, body: RulesChange, user: User = Depends(manager)):
+    """Replay past transfers under this version and the one in force. Takes a few seconds."""
+    return rules.simulate(version, body.revision, user)
+
+
+@router.post("/rules/{version}:submit", response_model=schemas.RulesSummary)
+def submit_rules(version: int, body: RulesReason, user: User = Depends(manager)):
+    """Ask for approval. The version must have been simulated against the rules in force."""
+    return rules.submit(version, body.revision, body.reason, user)
+
+
+@router.post("/rules/{version}:approve", response_model=schemas.RulesSummary)
+def approve_rules(version: int, body: RulesChange, user: User = Depends(manager)):
+    """Put the version in force. Refused for anyone who worked on it."""
+    return rules.approve(version, body.revision, user)
+
+
+@router.post("/rules/{version}:return", response_model=schemas.RulesSummary)
+def return_rules(version: int, body: RulesReason, user: User = Depends(manager)):
+    """Send the version back to its authors."""
+    return rules.send_back(version, body.revision, body.reason, user)
+
+
+@router.post("/rules/{version}:discard", response_model=schemas.RulesSummary)
+def discard_rules(version: int, body: RulesChange, user: User = Depends(manager)):
+    """Drop a draft."""
+    return rules.discard(version, body.revision, user)
 
 
 app.include_router(router)

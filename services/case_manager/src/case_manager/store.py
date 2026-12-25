@@ -119,9 +119,10 @@ def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
             risk_score, model_risk, model_score, rule_score,
             event_time, amount_paid, pay_currency, amount_received, recv_currency,
             payment_format, missing_features,
-            rule_hits, top_features, feature_snapshot, ring, llm_triage, decided_at, source)
+            rule_hits, top_features, feature_snapshot, ring, llm_triage, decided_at, source,
+            rules_version)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (alert.alert_id, case_id, due_at, alert.transaction_id, alert.sender_node,
          alert.receiver_node, alert.decision, alert.risk_score, alert.model_risk,
@@ -133,7 +134,7 @@ def add_alert_in(cur, alert: Alert, origin: str = "alert") -> str | None:
          json.dumps(alert.feature_snapshot),
          json.dumps(alert.ring) if alert.ring is not None else None,
          json.dumps(alert.llm_triage) if alert.llm_triage is not None else None,
-         alert.decided_at, alert.source))
+         alert.decided_at, alert.source, alert.rules_version))
     audit.record(cur, audit.SYSTEM, action, case_id=case_id, party_id=party_id,
                  alert_id=alert.alert_id)
     return case_id

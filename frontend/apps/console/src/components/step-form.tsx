@@ -10,12 +10,13 @@ import type { Outcome } from "@/app/actions";
  * A form that asks once more before it acts, keeps what was typed when the service refuses, and
  * offers to reload when someone else changed the case first.
  */
-export function StepForm({ action, submit, confirm, tone = "primary", children }: {
+export function StepForm({ action, submit, confirm, tone = "primary", pendingText = "Đang lưu…", children }: {
   action: (form: FormData) => Promise<Outcome>;
   submit: string;
   /** What is about to happen. Asked before sending. */
   confirm?: string;
   tone?: keyof typeof buttonClass;
+  pendingText?: string;
   children?: ReactNode;
 }) {
   const router = useRouter();
@@ -53,7 +54,7 @@ export function StepForm({ action, submit, confirm, tone = "primary", children }
         </Notice>
       ) : null}
       <button type="submit" disabled={pending} className={buttonClass[tone]}>
-        {pending ? "Đang lưu…" : submit}
+        {pending ? pendingText : submit}
       </button>
       {confirm ? (
         <dialog ref={dialog} aria-label="Xác nhận" className="m-auto w-[min(420px,92vw)] rounded-lg border border-line bg-card p-4 text-ink">

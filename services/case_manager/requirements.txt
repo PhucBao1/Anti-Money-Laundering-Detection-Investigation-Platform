@@ -14,6 +14,9 @@ openai>=1.0.0
 # Case store and pgvector lookups
 psycopg2-binary>=2.9.9
 
+# Hands approved rules to the scoring service
+redis>=4.5.0
+
 # Audit event consumer
 confluent-kafka>=2.3.0
 

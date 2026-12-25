@@ -65,12 +65,6 @@ class Settings(BaseSettings):
     # nobody could say how many alerts either setting produced without scoring the dataset.
     REVIEW_BAND: float = 0.005
 
-    # Rules alone can escalate to REVIEW at or above this score, never to BLOCK. Under
-    # the old blend, RULE_WEIGHT (0.2) sat BELOW REVIEW_THRESHOLD (0.23), so a rule
-    # score of 1.0 could not raise a single alert on its own — the rules engine was
-    # arithmetically incapable of saying anything the model had not already said.
-    RULE_ALERT_THRESHOLD: float = 0.80
-
     # =====================================================
     # FEATURE FRESHNESS
     # =====================================================

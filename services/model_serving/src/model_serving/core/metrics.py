@@ -131,3 +131,13 @@ MISSING_FEATURES = Counter(
     "Decisions scored with zeros because a feature store could not be read",
     ["feature"],
 )
+
+RULES_VERSION = Gauge(
+    "rules_version",
+    "Version of the rule set in force. 0 is the built-in one"
+)
+
+RULES_RELOAD_FAILURES = Counter(
+    "rules_reload_failures_total",
+    "Times the published rules could not be read, so the last version stayed"
+)

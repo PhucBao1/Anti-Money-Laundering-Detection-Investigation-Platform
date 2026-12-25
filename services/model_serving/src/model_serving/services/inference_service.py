@@ -11,6 +11,7 @@ import shap
 from opentelemetry import trace
 
 from fincrime_core.contracts.decision import DecisionEvent, DecisionScores
+from fincrime_core.rules import BUILT_IN
 from model_serving.core.config import settings
 from model_serving.core.metrics import (
     AUDIT_PUBLISH_FAILURES,
@@ -33,6 +34,15 @@ def _get_explainer():
     if _explainer is None:
         _explainer = shap.TreeExplainer(get_bundle()["model"])
     return _explainer
+
+
+def warm_up() -> None:
+    """Build the explainer, so the first payment does not wait for it."""
+    try:
+        _get_explainer()
+    except Exception:
+        # Decisions go out without an explanation; see `decide`.
+        logger.exception("no explainer")
 
 
 def _explain_top_features(vector: list[float], n: int = 5) -> list[dict]:
@@ -98,7 +108,8 @@ def block_threshold() -> float:
     return float(bundle["margin_ranker"].predict_one(bundle["margin_threshold"]))
 
 
-def classify(model_risk: float, rule_score: float) -> str:
+def classify(model_risk: float, rule_score: float,
+             rules_alert_at: float = BUILT_IN.alert_at) -> str:
     """
     Model decides; rules escalate.
 
@@ -120,7 +131,7 @@ def classify(model_risk: float, rule_score: float) -> str:
         return "BLOCK"
     if model_risk >= block_at - settings.REVIEW_BAND:
         return "REVIEW"
-    if rule_score >= settings.RULE_ALERT_THRESHOLD:
+    if rule_score >= rules_alert_at:
         return "REVIEW"
     return "APPROVE"
 
@@ -142,7 +153,7 @@ def decide(transaction) -> dict:
     scores = compute_final_risk(transaction, features)
     final_score = scores["final_score"]
 
-    decision = classify(scores["model_risk"], scores["rule_score"])
+    decision = classify(scores["model_risk"], scores["rule_score"], scores["rules_alert_at"])
 
     span.set_attribute("aml.decision", decision)
     span.set_attribute("aml.risk_score", final_score)
@@ -205,6 +216,7 @@ def decide(transaction) -> dict:
             risk_score=final_score,
             scores=DecisionScores(**public_scores),
             rule_hits=rule_hits,
+            rules_version=scores["rules_version"],
             top_features=top_features,
             feature_snapshot=scores["model_features"],
             missing_features=scores["missing_features"],
@@ -223,6 +235,7 @@ def decide(transaction) -> dict:
         # tells an analyst nothing they can act on; "paid 47 distinct counterparties across
         # 30 banks in the last hour" is a case.
         "rule_hits": rule_hits,
+        "rules_version": scores["rules_version"],
         "scores": public_scores,
         "missing_features": scores["missing_features"],
         "features": {**scores["model_features"], **scores["velocity_features"]},

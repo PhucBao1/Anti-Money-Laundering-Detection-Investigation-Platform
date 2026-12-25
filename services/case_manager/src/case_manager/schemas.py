@@ -1,13 +1,14 @@
 """What the API answers. The console's TypeScript client is generated from these."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel
 
 from fincrime_core.contracts.alert import FeatureContribution, RuleHitRecord
 from fincrime_core.contracts.case import Case, CaseOutcome, CaseStatus
+from fincrime_core.rules import RuleSet
 
 RoleName = Literal["investigator", "controller", "legal_representative", "fraud_analyst",
                    "kyc_analyst", "detection_manager", "auditor"]
@@ -127,6 +128,7 @@ class Evidence(BaseModel):
     recv_currency: Optional[str]
     payment_format: Optional[str]
     rule_hits: list[RuleHitRecord]
+    rules_version: Optional[int]
     ring: Optional[Ring]
     feature_snapshot: dict[str, Any]
     missing_features: list[str]
@@ -202,3 +204,66 @@ class AccountGraph(BaseModel):
     fan_out: int
     fan_in: int
     edges: list[Transfer]
+
+
+class RulesSummary(BaseModel):
+    version: int
+    status: Literal["draft", "simulated", "pending", "active", "retired", "discarded"]
+    revision: int
+    based_on: Optional[int]
+    reason: Optional[str]
+    return_reason: Optional[str]
+    created_by: str
+    created_at: datetime
+    simulated_against: Optional[int]
+    submitted_by: Optional[str]
+    submitted_at: Optional[datetime]
+    approved_by: Optional[str]
+    activated_at: Optional[datetime]
+    retired_at: Optional[datetime]
+
+
+class Compared(BaseModel):
+    current: int
+    proposed: int
+
+
+class ComparedDay(Compared):
+    day: date
+
+
+class ComparedRule(Compared):
+    rule_id: str
+
+
+class ComparedChains(Compared):
+    total: int
+    lost: int
+    gained: int
+
+
+class ComparedTypology(ComparedChains):
+    typology: str
+
+
+class Simulation(BaseModel):
+    transfers: int
+    days: int
+    alerts: Compared
+    # Accounts the flagged transfers came from.
+    senders: Compared
+    laundering: Compared
+    by_day: list[ComparedDay]
+    by_rule: list[ComparedRule]
+    chains: ComparedChains
+    by_typology: list[ComparedTypology]
+
+
+class RulesVersion(RulesSummary):
+    active_version: int
+    # The caller created, edited or submitted it, so somebody else has to approve it.
+    worked_on: bool
+    rules: RuleSet
+    # What the numbers are compared with on screen.
+    base_rules: RuleSet
+    simulation: Optional[Simulation]

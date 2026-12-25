@@ -8,7 +8,7 @@ from prometheus_client import make_asgi_app
 from fincrime_core.observability.tracing import setup_tracing
 from model_serving.api.routes import router
 from model_serving.core.config import settings
-from model_serving.services import kafka_alert_service
+from model_serving.services import kafka_alert_service, rules_engine
 
 # /api/v1/decide runs on this pool (see routes.py's run_in_threadpool call) — anyio's default
 # cap is 40 concurrent threads, shared across every request the process is handling. A load test
@@ -24,6 +24,8 @@ THREADPOOL_CAPACITY = 200
 async def lifespan(_app: FastAPI):
     anyio.to_thread.current_default_thread_limiter().total_tokens = THREADPOOL_CAPACITY
     kafka_alert_service.start()
+    # Read before the first payment, or that one would be scored by the built-in rules.
+    rules_engine.reload()
     yield
 
 
@@ -62,9 +64,11 @@ def ready():
     for the load.
     """
     from model_serving.services.ensemble_service import get_bundle
+    from model_serving.services.inference_service import warm_up
 
     try:
         get_bundle()
+        warm_up()
     except Exception as exc:
         return JSONResponse(status_code=503,
                             content={"status": "NOT_READY", "reason": str(exc)})

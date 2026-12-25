@@ -113,6 +113,7 @@ async function Overview({ item, client, evidence, problem }: { item: CaseDetail;
                 : <p>Không khớp luật nào. Model thấy giao dịch này khác thường.</p>}
               <p className="mt-0.5 text-[13px] text-muted">
                 {alert.event_time ? dateTime(alert.event_time) : ""} ·{" "}
+                {alert.rules_version ? `luật bản ${alert.rules_version} · ` : ""}
                 <Link data-evidence className={`${linkClass} underline`} href={`/cases/${item.case_id}?tab=transactions&alert=${alert.alert_id}`} scroll={false}>
                   xem {alert.ring?.transfers?.length ?? 1} giao dịch
                 </Link>

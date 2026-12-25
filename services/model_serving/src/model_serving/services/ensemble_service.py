@@ -28,7 +28,7 @@ from model_serving.services.redis_feature_service import (
     FeatureStoreUnavailable,
     get_embeddings,
 )
-from model_serving.services.rules_engine import evaluate_rules
+from model_serving.services.rules_engine import current_rules, evaluate_rules
 
 # `final_score` blends the two for RANKING — an analyst queue sorted by it puts the
 # cases with both a suspicious model and loud rules on top. It is no longer what the
@@ -173,7 +173,9 @@ def compute_final_risk(transaction, feature_bundle: dict) -> dict:
     # The hits, not just the number. `rule_score = 1.0` tells an analyst nothing they can
     # act on; "paid 47 distinct counterparties across 30 banks in the last hour" is a case.
     # It is also what an auditor is owed when they ask why a payment was stopped.
-    rule_score, rule_hits = evaluate_rules(transaction, features, velocity)
+    # One read, so the score, the review line and the recorded version belong together.
+    published = current_rules()
+    rule_score, rule_hits = evaluate_rules(transaction, features, velocity, published)
     ranking_score = (1 - RULE_WEIGHT) * model_risk + RULE_WEIGHT * rule_score
 
     return {
@@ -186,6 +188,8 @@ def compute_final_risk(transaction, feature_bundle: dict) -> dict:
         "model_score": model_score,            # the probability a human reads
         "rule_score": rule_score,
         "rule_hits": rule_hits,
+        "rules_version": published.version,
+        "rules_alert_at": published.rules.alert_at,
         "model_features": features,
         # The exact input the trees saw, so the explanation is of this score and no other.
         "model_vector": vector,

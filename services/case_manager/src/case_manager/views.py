@@ -132,7 +132,7 @@ def evidence(case_id: str, dsn: str = None) -> list[dict]:
     return [alert.model_dump(include={
         "alert_id", "source", "transaction_id", "sender_node", "receiver_node", "event_time", "amount_paid",
         "pay_currency", "amount_received", "recv_currency", "payment_format", "rule_hits", "ring",
-        "feature_snapshot", "missing_features"}) for alert in store.alerts_of(case_id, dsn)]
+        "rules_version", "feature_snapshot", "missing_features"}) for alert in store.alerts_of(case_id, dsn)]
 
 
 def scores(row: dict, user: User, dsn: str = None) -> list[dict]:

@@ -184,6 +184,24 @@
       ]
     },
     {
+      "username": "binh.manager",
+      "firstName": "Binh",
+      "lastName": "Demo",
+      "email": "binh.manager@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "detection_manager"
+      ]
+    },
+    {
       "username": "son.auditor",
       "firstName": "Son",
       "lastName": "Demo",

@@ -18,6 +18,7 @@ const MENU: Array<{ href: string; label: string; roles?: Role[] }> = [
   { href: "/", label: "Trang chủ" },
   { href: "/cases", label: "Vụ rửa tiền" },
   { href: "/approvals", label: "Phê duyệt", roles: ["controller", "legal_representative"] },
+  { href: "/rules", label: "Luật phát hiện", roles: ["detection_manager", "auditor"] },
 ];
 
 export default async function RootLayout({ children }: { children: ReactNode }) {

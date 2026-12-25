@@ -1,4 +1,4 @@
-.PHONY: help env bootstrap dev-model parties transfers rings api-client console-test console-e2e lock up-core up up-dev up-batch up-monitor up-full down \
+.PHONY: help env bootstrap dev-model parties transfers rule-history rings api-client console-test console-e2e lock up-core up up-dev up-batch up-monitor up-full down \
         down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
         test test-fast format lint clean
 
@@ -36,6 +36,7 @@ help:
 	@echo "make bootstrap   - fetch model + regulatory texts (SOURCE=dir or https url)"
 	@echo "make dev-model   - train a stand-in model when the real one is not available"
 	@echo "make transfers   - build the transfer history investigators read"
+	@echo "make rule-history - build what rule changes are replayed on"
 	@echo "make rings       - find rings across every transfer and open cases"
 	@echo "make api-client  - regenerate the console's client from the case API"
 	@echo "make console-test / console-e2e - check the console; e2e needs up-core"
@@ -79,6 +80,10 @@ parties:
 transfers:
 	python -m pipelines.jobs.build_transfers --source $(or $(GOLD),data/gold_parquet)
 
+# What rule changes are replayed on, with what each transfer turned out to be. Takes a minute.
+rule-history:
+	python -m pipelines.jobs.build_rule_history --source $(or $(GOLD),data/gold_parquet)
+
 # Search every transfer for money that came back, and open cases. PER_DAY caps the alerts a day.
 rings:
 	python -m pipelines.graph.scan_rings --transfers $(or $(GOLD),data/gold_parquet) \
@@ -96,15 +101,21 @@ console-test:
 # Drives a real browser against the running platform.
 console-e2e:
 	@$(RUN_WITH_ENV) python -m tests.e2e.open_cases 5
-	@cd frontend && python3 ../tools/with_env.py pnpm e2e
+	@python -m tests.e2e.rule_history add
+	@(cd frontend && python3 ../tools/with_env.py pnpm e2e); code=$$?; \
+		python -m tests.e2e.rule_history remove; exit $$code
 
 lock:
 	tools/lock.sh
 
-up-core:
+up-core: | data/transfers data/rule_history
 	$(COMPOSE) $(CORE) up -d --build $(CORE_SERVICES)
 
-up:
+# Made here, or Docker would create them as root.
+data/transfers data/rule_history:
+	mkdir -p $@
+
+up: | data/transfers data/rule_history
 	$(COMPOSE) $(CORE) up -d --build $(STREAM_SERVICES)
 
 up-dev:
