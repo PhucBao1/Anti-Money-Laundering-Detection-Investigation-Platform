@@ -4,6 +4,18 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Mở PR và lần chạy CI đầu tiên
+
+**Đã làm**
+- Push `dev` và ba nhánh, mở ba PR nối tiếp nhau.
+- Sửa job Flink: thiếu thư viện, và một test chỉ đúng với Flink 2.x.
+
+**Phát hiện**
+- Các lần chạy test Flink trên máy ghi ở dưới dùng Flink 2.2.0, không phải 1.19.1 của hệ thống. Đã chạy lại bằng 1.19.1: 38/38 đạt sau khi sửa một phép so thời gian.
+- Job chấm AI chưa từng chạy trước đây. `qwen2.5:3b` không đạt: tóm tắt một vụ có vòng tiền mà không nêu tài khoản nào trong vòng, và có lần gán sai kiểu rửa tiền. Chưa sửa, không nới cổng kiểm. AI đang tắt mặc định; để cho bước 4.
+
+---
+
 ## 2026-12-25 · Đêm, bước 3: hàng đợi và vụ việc (backend)
 
 **Đã làm** (US-1.1, 1.4, 1.5, 1.6, 1.10 đến 1.15; chưa có giao diện)
