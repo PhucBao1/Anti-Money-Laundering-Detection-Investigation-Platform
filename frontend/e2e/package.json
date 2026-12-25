@@ -1,0 +1,17 @@
+{
+  "name": "@fincrime/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@fincrime/config": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "@axe-core/playwright": "4.14.1"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "extends": "@fincrime/config/tsconfig.next.json",
+  "compilerOptions": {
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["next-env.d.ts", "src", ".next/types/**/*.ts"]
+}

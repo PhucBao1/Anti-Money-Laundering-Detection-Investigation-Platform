@@ -1,4 +1,4 @@
-.PHONY: help env bootstrap dev-model parties transfers rings lock up-core up up-dev up-batch up-monitor up-full down \
+.PHONY: help env bootstrap dev-model parties transfers rings api-client console-test console-e2e lock up-core up up-dev up-batch up-monitor up-full down \
         down-v build ps logs smoke demo-fraud bench e2e e2e-outages seed-bronze medallion medallion-clean \
         test test-fast format lint clean
 
@@ -26,7 +26,7 @@ FULL    := $(CORE) $(MONITOR) $(BATCH) $(call compose_file,graph) $(call compose
 # From a transaction to a case on someone's queue. About 2.5 GB of memory.
 CORE_SERVICES := broker topics-setup schema-registry redis \
                  ingestion-api scoring-api feature-consumer \
-                 cases-db keycloak case-manager case-consumer
+                 cases-db keycloak case-manager case-consumer console
 # Flink and the lakehouse it writes. About 3 GB more.
 STREAM_SERVICES := $(CORE_SERVICES) postgres-catalog object-store bucket-setup \
                    flink-jobmanager flink-taskmanager flink-job-submitter
@@ -37,6 +37,8 @@ help:
 	@echo "make dev-model   - train a stand-in model when the real one is not available"
 	@echo "make transfers   - build the transfer history investigators read"
 	@echo "make rings       - find rings across every transfer and open cases"
+	@echo "make api-client  - regenerate the console's client from the case API"
+	@echo "make console-test / console-e2e - check the console; e2e needs up-core"
 	@echo "make lock        - regenerate the pinned dependency sets"
 	@echo "make up-core     - transaction -> score -> case; the smallest useful set"
 	@echo "make up          - up-core plus Flink and the lakehouse"
@@ -82,6 +84,19 @@ rings:
 	python -m pipelines.graph.scan_rings --transfers $(or $(GOLD),data/gold_parquet) \
 		--per-day $(or $(PER_DAY),20) --out data/rings.jsonl
 	$(COMPOSE) $(CORE) exec -T case-manager python -m case_manager.rings /dev/stdin < data/rings.jsonl
+
+# Regenerate the console's typed client after changing the case API.
+api-client:
+	python tools/export_openapi.py
+	cd frontend && pnpm gen:api
+
+console-test:
+	cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm test
+
+# Drives a real browser against the running platform.
+console-e2e:
+	@$(RUN_WITH_ENV) python -m tests.e2e.open_cases 5
+	@cd frontend && python3 ../tools/with_env.py pnpm e2e
 
 lock:
 	tools/lock.sh

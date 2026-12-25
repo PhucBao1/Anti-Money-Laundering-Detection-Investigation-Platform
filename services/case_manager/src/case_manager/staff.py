@@ -10,6 +10,14 @@ REFRESH_SECONDS = 300
 _seen: dict[tuple, float] = {}
 
 
+def investigators(dsn: str = None) -> list[str]:
+    """Return who can be given a case."""
+    with connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT username FROM staff WHERE 'investigator' = ANY(roles)"
+                    " ORDER BY username")
+        return [row[0] for row in cur.fetchall()]
+
+
 def remember(user: User, dsn: str = None) -> None:
     key = (user.id, user.username, user.roles)
     if time.monotonic() - _seen.get(key, float("-inf")) < REFRESH_SECONDS:

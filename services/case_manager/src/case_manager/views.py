@@ -42,7 +42,7 @@ SELECT c.case_id, c.party_id, p.name AS party_name, c.status, c.version, c.opene
        c.due_at, c.due_reason, c.due_at < NOW() AND c.status NOT IN ('filed', 'closed') AS overdue,
        c.assignee, c.outcome, c.previous_case_id, c.snoozed_until,
        (SELECT count(*) FROM alerts a WHERE a.case_id = c.case_id) AS alerts,
-       COALESCE((SELECT jsonb_agg(DISTINCT hit->>'description')
+       COALESCE((SELECT jsonb_agg(DISTINCT hit - 'weight')
                    FROM alerts a, jsonb_array_elements(a.rule_hits) hit
                   WHERE a.case_id = c.case_id), '[]') AS reasons,
        COALESCE((SELECT jsonb_object_agg(currency, total) FROM (
@@ -96,8 +96,11 @@ def may_see_scores(row: dict, user: User, dsn: str = None) -> bool:
     # Checked first: holding a second role must not open the scores early.
     if not user.has(Role.INVESTIGATOR):
         return True
-    if _finished(row) or row["score_display"] == "immediate":
-        return True
+    return (_finished(row) or row["score_display"] == "immediate"
+            or has_assessed(row, user, dsn))
+
+
+def has_assessed(row: dict, user: User, dsn: str = None) -> bool:
     with connect(dsn) as conn, conn.cursor() as cur:
         cur.execute("SELECT 1 FROM assessments WHERE case_id = %s AND user_id = %s",
                     (row["case_id"], user.id))
@@ -117,7 +120,8 @@ def case_detail(row: dict, user: User, dsn: str = None) -> dict:
                     (row["case_id"],))
         requests = [dict(request) for request in cur.fetchall()]
     detail = {**listed, **Case(**row).model_dump(), "information_requests": requests,
-              "scores_visible": may_see_scores(row, user, dsn)}
+              "scores_visible": may_see_scores(row, user, dsn),
+              "assessed": has_assessed(row, user, dsn)}
     if may_see_origin(row, user):
         detail["origin"] = row["origin"]
     return detail

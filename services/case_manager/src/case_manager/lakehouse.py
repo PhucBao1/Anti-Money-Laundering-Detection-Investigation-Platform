@@ -111,6 +111,10 @@ def account_history(node: str, limit: int = 100) -> dict:
     if frame.empty:
         return {"account": node, "transfers": [], "sent": 0, "received": 0}
 
+    def totals(side: pd.DataFrame) -> dict[str, float]:
+        return {str(currency): round(float(amount), 2) for currency, amount in
+                side.groupby("pay_currency", observed=True)["amount"].sum().items()}
+
     # The customer file writes an account without the leading zeros a transfer has.
     key = canonical(node)
     sent = frame[frame["src_node"].map(canonical) == key]
@@ -121,8 +125,8 @@ def account_history(node: str, limit: int = 100) -> dict:
         "received": len(received),
         "distinct_receivers": int(sent["dst_node"].nunique()),
         "distinct_senders": int(received["src_node"].nunique()),
-        "total_sent": float(sent["amount"].sum()),
-        "total_received": float(received["amount"].sum()),
+        "sent_totals": totals(sent),
+        "received_totals": totals(received),
         "transfers": frame.head(limit).to_dict(orient="records"),
     }
 

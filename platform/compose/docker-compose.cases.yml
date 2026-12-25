@@ -95,6 +95,27 @@ services:
     healthcheck:
       disable: true
 
+  # What investigators use. The browser only ever talks to this and to Keycloak.
+  console:
+    build:
+      context: ../../frontend
+    image: fraud-console:dev
+    environment:
+      NEXTAUTH_URL: http://localhost:${CONSOLE_PORT:-3100}
+      NEXTAUTH_SECRET: ${CONSOLE_SESSION_SECRET:?run `make env` to add CONSOLE_SESSION_SECRET to .env}
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8180}/realms/fincrime
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/fincrime
+      OIDC_CLIENT_ID: investigation-console
+      CASE_API_URL: http://case-manager:8002
+    ports:
+      - "127.0.0.1:${CONSOLE_PORT:-3100}:3100"
+    networks:
+      - data-network
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   cases-data:
 

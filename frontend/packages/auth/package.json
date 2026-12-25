@@ -1,0 +1,31 @@
+{
+  "name": "@fincrime/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./proxy": "./src/proxy.ts",
+    "./client": "./src/client.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next-auth": "4.24.15"
+  },
+  "peerDependencies": {
+    "next": "^16",
+    "react": "^19"
+  },
+  "devDependencies": {
+    "@fincrime/config": "workspace:*",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.3",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

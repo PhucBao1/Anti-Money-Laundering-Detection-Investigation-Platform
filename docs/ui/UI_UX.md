@@ -1,6 +1,6 @@
 # UI/UX và frontend
 
-> Ngày: 24/12/2026 · Trạng thái: đề xuất, chưa code
+> Ngày: 24/12/2026 · Trạng thái: `console` cho vụ rửa tiền đã chạy ([frontend/](../../frontend)); màn hình lừa đảo, biết khách hàng và `bank-demo` chưa làm
 > Bản mẫu bấm được: [mockup.html](mockup.html), dữ liệu giả · Phạm vi: [PLATFORM_SCOPE](../product/PLATFORM_SCOPE.md) · Kiến trúc: [TARGET_ARCHITECTURE](../architecture/TARGET_ARCHITECTURE.md)
 
 ## Mục lục
@@ -20,7 +20,7 @@
 
 ## 1. Hiện trạng và quyết định
 
-Repo này **chưa có frontend nào**. Bản mẫu đầu tiên bị chê đúng: trống, thiếu màn hình, khó hiểu luồng. Bản này làm lại sau khi xem ảnh màn hình thật của các hãng.
+Bản mẫu đầu tiên bị chê đúng: trống, thiếu màn hình, khó hiểu luồng. Bản này làm lại sau khi xem ảnh màn hình thật của các hãng.
 
 | Quyết định | Lý do |
 |---|---|

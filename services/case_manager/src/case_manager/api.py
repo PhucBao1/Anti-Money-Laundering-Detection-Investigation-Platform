@@ -19,7 +19,8 @@ from pydantic import BaseModel, ConfigDict
 
 from fincrime_core.observability.tracing import setup_tracing
 from fincrime_core.contracts.case import Case
-from case_manager import auth, audit, lakehouse, parties, qa, staff, store, views, workflow
+from case_manager import (audit, auth, lakehouse, parties, qa, schemas, staff, store, views,
+                          workflow)
 from case_manager.auth import AML_READERS, Role, User
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,8 @@ def reader(user: User = Depends(allowed(*AML_READERS))) -> User:
     return user
 
 
-router = APIRouter(prefix="/api/v1", dependencies=[Depends(reader)])
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(reader)],
+                   responses={status: {"model": schemas.Problem} for status in (403, 404, 409)})
 
 setup_tracing(app, service_name="fraud-case-manager")
 
@@ -68,19 +70,31 @@ app.mount("/metrics", metrics_app)
 def database_unavailable(_: Request, exc: psycopg2.OperationalError) -> JSONResponse:
     """The database is restarting or unreachable, so the caller should retry."""
     logger.warning("case store unavailable: %s", exc)
-    return JSONResponse({"detail": "case store unavailable"}, status_code=503,
+    return JSONResponse({"detail": "case store unavailable", "code": "unavailable", "words": []}, status_code=503,
                         headers={"Retry-After": "5"})
 
 
 @app.exception_handler(lakehouse.Unavailable)
 def transfers_unavailable(_: Request, exc: lakehouse.Unavailable) -> JSONResponse:
     logger.warning("transfer store unavailable: %s", exc)
-    return JSONResponse({"detail": "transfer history unavailable"}, status_code=503)
+    return JSONResponse({"detail": "transfer history unavailable", "code": "no_transfers", "words": []}, status_code=503)
 
 
 @app.exception_handler(workflow.Refused)
 def action_refused(_: Request, refusal: workflow.Refused) -> JSONResponse:
-    return JSONResponse({"detail": str(refusal)}, status_code=refusal.status)
+    return JSONResponse({"detail": str(refusal), "code": refusal.code, "words": refusal.words},
+                        status_code=refusal.status)
+
+
+# Codes for refusals raised with a status alone.
+CODES = {401: "sign_in", 403: "role", 404: "not_found", 409: "refused", 503: "unavailable"}
+
+
+@app.exception_handler(HTTPException)
+def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail, "words": [],
+                         "code": getattr(exc, "code", CODES.get(exc.status_code, "refused"))},
+                        status_code=exc.status_code, headers=exc.headers)
 
 
 class Body(BaseModel):
@@ -168,13 +182,13 @@ def _viewed(user: User, action: str, row: dict, **detail) -> None:
     audit.record_now(user, action, case_id=row["case_id"], party_id=row["party_id"], **detail)
 
 
-@router.get("/home")
+@router.get("/home", response_model=schemas.Home)
 def home(user: User = Depends(reader)):
     """Return the work waiting for the caller, by role."""
     return views.home(user)
 
 
-@router.get("/queues/{queue_id}/cases")
+@router.get("/queues/{queue_id}/cases", response_model=list[schemas.CaseSummary])
 def list_queue(queue_id: str, limit: int = Query(50, ge=1, le=500), user: User = Depends(reader)):
     """Return a queue, nearest legal deadline first."""
     if queue_id not in views.QUEUES:
@@ -189,7 +203,7 @@ def claim_next(user: User = Depends(allowed(Role.INVESTIGATOR))):
     return workflow.claim_next(user)
 
 
-@router.get("/cases/{case_id}")
+@router.get("/cases/{case_id}", response_model=schemas.CaseDetail)
 def get_case(case_id: str, user: User = Depends(reader)):
     """Return a case. Its scores are separate: see `/scores`."""
     row = _load(case_id)
@@ -197,14 +211,14 @@ def get_case(case_id: str, user: User = Depends(reader)):
     return views.case_detail(row, user)
 
 
-@router.get("/cases/{case_id}/evidence")
+@router.get("/cases/{case_id}/evidence", response_model=list[schemas.Evidence])
 def get_evidence(case_id: str, user: User = Depends(reader)):
     """Return the transfers, the rules with the values that fired them, and any ring."""
     _viewed(user, "view_evidence", _load(case_id))
     return views.evidence(case_id)
 
 
-@router.get("/cases/{case_id}/scores")
+@router.get("/cases/{case_id}/scores", response_model=list[schemas.Scores])
 def get_scores(case_id: str, user: User = Depends(reader)):
     """Return the scores, what drove them and the AI write-up.
 
@@ -220,17 +234,17 @@ def _require_scores(row: dict, user: User, action: str) -> None:
     if not views.may_see_scores(row, user):
         audit.record_now(user, action, case_id=row["case_id"], party_id=row["party_id"],
                          result="denied", why="no assessment yet")
-        raise HTTPException(409, "record your own assessment first")
+        raise workflow.Refused("record your own assessment first", code="assess_first")
 
 
-@router.get("/cases/{case_id}/timeline")
+@router.get("/cases/{case_id}/timeline", response_model=list[schemas.TimelineEntry])
 def get_timeline(case_id: str, user: User = Depends(reader)):
     """Return the transfers and the steps taken, oldest first."""
     _viewed(user, "view_timeline", _load(case_id))
     return views.timeline(case_id)
 
 
-@router.get("/cases/{case_id}/audit")
+@router.get("/cases/{case_id}/audit", response_model=list[schemas.AuditEvent])
 def get_audit(case_id: str, user: User = Depends(allowed(
         Role.INVESTIGATOR, Role.CONTROLLER, Role.LEGAL_REPRESENTATIVE, Role.AUDITOR))):
     """Return everything recorded about the case, newest first. Investigators: own cases only."""
@@ -242,6 +256,12 @@ def get_audit(case_id: str, user: User = Depends(allowed(
         raise HTTPException(403, "you can only read the log of your own cases")
     _viewed(user, "view_audit", row)
     return audit.of_case(case_id)
+
+
+@router.get("/staff/investigators", response_model=list[str])
+def list_investigators(_: User = Depends(allowed(Role.DETECTION_MANAGER))):
+    """Return the investigators who have signed in, for assigning a case."""
+    return staff.investigators()
 
 
 @router.post("/cases/{case_id}:assign", response_model=Case)
@@ -300,7 +320,8 @@ def resume(case_id: str, body: Change, user: User = Depends(allowed(Role.INVESTI
     return workflow.resume(case_id, body.version, user)
 
 
-@router.post("/cases/{case_id}/information-requests", status_code=201)
+@router.post("/cases/{case_id}/information-requests", status_code=201,
+             response_model=schemas.InformationRequest)
 def ask_branch(case_id: str, body: BranchQuestion,
                user: User = Depends(allowed(Role.INVESTIGATOR))):
     """Ask a branch. Answers 422, naming the words, if the text could reveal the case."""
@@ -308,7 +329,8 @@ def ask_branch(case_id: str, body: BranchQuestion,
                                body.due_at, user)
 
 
-@router.post("/cases/{case_id}/information-requests/{request_id}:answer")
+@router.post("/cases/{case_id}/information-requests/{request_id}:answer",
+             response_model=schemas.InformationRequest)
 def answer_request(case_id: str, request_id: str, body: BranchAnswer,
                    user: User = Depends(allowed(Role.INVESTIGATOR))):
     return workflow.record_answer(case_id, request_id, body.answer, user)
@@ -335,7 +357,7 @@ def ask_case(case_id: str, request: Question,
     return qa.ask(alerts[0], request.question)
 
 
-@router.get("/parties/{party_id}")
+@router.get("/parties/{party_id}", response_model=schemas.Party)
 def get_party(party_id: str, user: User = Depends(reader)):
     """Return a customer: name, every account, and their cases, newest first."""
     party = parties.profile(party_id)
@@ -345,15 +367,21 @@ def get_party(party_id: str, user: User = Depends(reader)):
     return party
 
 
-@router.get("/accounts/{node}/history")
+@router.get("/accounts/{node}/history", response_model=schemas.AccountHistory)
 def account_history(node: str, limit: int = Query(100, le=1000),
                     user: User = Depends(reader)):
     """Return an account's transfers, newest first, with totals sent and received."""
     audit.record_now(user, "view_account", account=node)
-    return lakehouse.account_history(node, limit=limit)
+    return {**lakehouse.account_history(node, limit=limit), "party_id": parties.owner_of(node)}
 
 
-@router.get("/accounts/{node}/graph")
+@router.post("/accounts/{node}:reveal", status_code=204)
+def reveal_account(node: str, case_id: Optional[str] = None, user: User = Depends(reader)) -> None:
+    """Record that the caller uncovered an account number the console shows masked."""
+    audit.record_now(user, "reveal_account", case_id=case_id, account=node)
+
+
+@router.get("/accounts/{node}/graph", response_model=schemas.AccountGraph)
 def account_graph(node: str, hops: int = Query(1, ge=1, le=2),
                   limit: int = Query(200, le=1000), user: User = Depends(reader)):
     """Return the transfers around an account, up to 2 hops away.

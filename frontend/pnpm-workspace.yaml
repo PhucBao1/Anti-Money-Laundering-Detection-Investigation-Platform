@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+  - e2e
+
+# pnpm runs no install script of a dependency unless it is listed here.
+onlyBuiltDependencies:
+  - sharp
+  - unrs-resolver
