@@ -3,13 +3,14 @@ The regulatory RAG tier: chunking, typology tagging, retrieval, and the citation
 
 None of these touch Postgres or the embedding server. What is pinned is the behaviour that makes the
 tier trustworthy: the chunker turns messy PDF text into clean units, the typology map does not fire
-on coincidental substrings, retrieval degrades to nothing when its backends are gone, and a write-up
-cannot cite an authority it was never shown.
+on coincidental substrings, and a case without a pattern looks nothing up.
 """
 import pytest
 
 from pipelines.rag import chunk_regulatory as ch
-from case_manager import guardrails, regulatory
+from case_manager import regulatory
+from case_manager.assistant.evidence import CaseFile
+from case_manager.assistant.masking import Masker
 
 
 # ---- cleaning -------------------------------------------------------------------------------------
@@ -68,64 +69,12 @@ def test_oversize_text_splits_and_small_text_does_not():
     assert all(len(p) <= ch.MAX_CHARS for p in pieces)
 
 
-# ---- retrieval: the typology filter and graceful degradation --------------------------------------
+# ---- retrieval ------------------------------------------------------------------------------------
 
-RING_PACK = {"alert_id": "x", "decision": "REVIEW",
-             "rules": [{"typology": "SCATTER"}], "ring": {"hops": 12}}
-
-
-def test_case_typologies_adds_cycle_for_a_ring_and_carries_the_rules():
-    typ = regulatory.case_typologies(RING_PACK)
-    assert "CYCLE" in typ and "SCATTER" in typ
-
-
-def test_a_case_with_no_typology_has_nothing_to_cite():
-    plain = {"alert_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
-    assert regulatory.case_typologies(plain) == []
-
-
-def test_retrieval_returns_nothing_and_never_embeds_when_there_is_no_typology(monkeypatch):
-    # No typology -> no query at all. If _embed were called it would explode; it must not be.
-    monkeypatch.setattr(regulatory, "_embed",
-                        lambda t: (_ for _ in ()).throw(AssertionError("must not embed")))
-    plain = {"alert_id": "y", "decision": "REVIEW", "rules": [], "ring": None}
-    assert regulatory.relevant_indicators(plain) == []
-
-
-def test_retrieval_returns_nothing_when_the_embedding_server_is_down(monkeypatch):
-    monkeypatch.setattr(regulatory, "_embed", lambda t: (_ for _ in ()).throw(ConnectionError()))
-    assert regulatory.relevant_indicators(RING_PACK) == []
-
-
-def test_citation_corpus_returns_empty_when_the_store_is_down(monkeypatch):
-    monkeypatch.setattr(regulatory, "connect",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no db")))
-    assert regulatory.citation_corpus() == set()
-
-
-# ---- guardrail 5: citation grounding --------------------------------------------------------------
-
-ALLOWED = {"FATF Virtual Assets Red Flag Indicators (2020)",
-           "FinCEN SAR Narrative Guidance (2003)"}
-
-
-def test_a_citation_the_model_was_given_passes_even_with_a_looser_string():
-    answer = {"citations": ["FATF Virtual Assets Red Flag Indicators"]}   # no "(2020)"
-    assert guardrails.assert_citations_grounded(answer, ALLOWED) == []
-
-
-def test_an_invented_citation_is_caught():
-    answer = {"citations": ["FATF Recommendation 20"]}                    # never retrieved
-    assert guardrails.assert_citations_grounded(answer, ALLOWED) == ["FATF Recommendation 20"]
-
-
-def test_a_fabricated_advisory_code_in_the_prose_is_caught():
-    answer = {"narrative": "This matches advisory FIN-2099-A001 on novel typologies.", "citations": []}
-    assert "FIN-2099-A001" in guardrails.assert_citations_grounded(answer, ALLOWED)
-
-
-def test_no_citations_is_clean():
-    assert guardrails.assert_citations_grounded({"narrative": "no ring found"}, ALLOWED) == []
+def test_a_case_with_no_pattern_pays_for_no_lookup():
+    file = CaseFile(alerts=[], party={"party_id": "p"})
+    # A ledger of None would fail on the first call.
+    assert regulatory.relevant(file, "why?", Masker(), ledger=None) == []
 
 
 # ---- end-to-end chunking, only if the real PDFs are present ---------------------------------------

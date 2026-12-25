@@ -32,7 +32,7 @@ overall system architecture:
 * Feature store: Feast (offline: Iceberg+Spark, online: Redis)
 * Model governance: MLflow Registry · promotion/blend/eval gates
 * Serving: FastAPI
-* Investigation / GenAI: LangGraph multi-agent supervisor · RAG (pgvector) · DeepEval
+* Investigation / GenAI: LangGraph write-and-check flow · RAG (pgvector) · graded cases with a held-out set
 * Orchestration: Apache Airflow
 * Observability: Prometheus · Grafana · Jaeger (OpenTelemetry) · Azure Application Insights
 * Cloud: Azure Container Apps (KEDA autoscale) · Event Hubs · Managed Redis · Postgres Flexible +
@@ -42,7 +42,7 @@ overall system architecture:
 **Machine Learning Models:**
 * Tabular: LightGBM, 27-feature contract, isotonic calibration + margin ranking
 * Graph: PyTorch GraphSAGE — embeddings feed LightGBM as features (91-feature variant)
-* LLM: self-hosted, OpenAI-compatible — vLLM (GPU) / Ollama (CPU dev)
+* LLM: `gpt-6-luna`; any OpenAI-compatible server through `LLM_BASE_URL`
 
 **Data Source:**
 * [IBM AML Transactions dataset](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml) (HI-Medium, ~32M transactions)
@@ -55,7 +55,7 @@ overall system architecture:
   │    ├── model_serving/         /* FastAPI — LightGBM+GNN inference */
   │    ├── streaming_engine/      /* Flink — velocity features */
   │    ├── feature_materializer/  /* nightly Feast/Redis materialization */
-  │    ├── case_manager/          /* investigation API, LangGraph multi-agent, RAG QA, eval */
+  │    ├── case_manager/          /* investigation API, assistant (LangGraph, RAG), report, eval */
   │    └── schema_registry/
   ├── frontend/                    /* Next.js investigation console, browser tests */
   ├── ml/
@@ -68,12 +68,12 @@ overall system architecture:
   │    ├── jobs/                  /* backfills, replays, loads into Redis and Neo4j */
   │    └── dbt/ quality/ rag/ airflow/
   ├── platform/
-  │    ├── compose/               /* docker-compose.{infra,apps,cases,monitor,batch,graph,llm}.yml */
+  │    ├── compose/               /* docker-compose.{infra,apps,cases,monitor,batch,graph}.yml */
   │    └── iac/azure/             /* Terraform */
   ├── libs/fincrime_core/          /* contracts, features, scoring */
   ├── tools/                       /* developer tools: env, artifacts, load generator */
   ├── tests/{unit,integration,chaos,load}/
-  └── notebooks/                    /* Kaggle training + LLM eval notebooks */
+  └── notebooks/                    /* Kaggle training notebooks */
 ```
 
 ## II. Run the platform locally with Docker Compose
@@ -212,25 +212,31 @@ exports OpenTelemetry spans there).
 ## VI. CI/CD with GitHub Actions
 
 `.github/workflows/ci.yml` runs five jobs: `lint` (`ruff check` and the import rules in `.importlinter`, blocking), `test` (unit + chaos +
-integration, blocking), `flink` (Flink SQL against the real planner), `llm-eval` (narrative
-golden-set gate, blocking, plus a RAG/DeepEval gate that's currently advisory), and `images`
+integration, blocking), `flink` (Flink SQL against the real planner), `assistant-eval` (the
+real model on 56 graded cases; without an `LLM_API_KEY` secret it says it did not run), and `images`
 (`docker build` per service).
 
 ## VII. LLM investigation layer
 
-Graph-grounded triage narrative + RAG compliance assistant (cites FATF/FinCEN text) behind
-guardrails that discard any write-up naming a fact not in the evidence pack. Self-hosted (vLLM /
-Ollama), one `LLM_BASE_URL` interface.
+An assistant that weighs a case both ways (suspicious, ordinary, unknown), answers questions about
+that one case, and drafts two sections of the report. It is optional: everything else works with it
+off.
 
-Run the eval (`uv pip install --no-deps -e .` once, so the packages under `src/` resolve):
+- **Customer data stays in.** Accounts, names and case numbers become tokens such as `TK_1` before a
+  request leaves; a request that still holds a real one is not sent.
+- **Figures come from code.** The model refers to a value by its name; the platform fills it in.
+  A draft that breaks a rule is rewritten once, then dropped.
+- **Money is capped.** Each call is booked before it is made; past `LLM_DAILY_BUDGET_USD` it stops.
+- **People first.** An investigator sees it only after recording their own assessment.
+
+To switch it on, put `LLM_ENABLED=true` and `LLM_API_KEY=...` in `.env`, then:
 ```bash
-python -m case_manager.eval.gate                           # narrative golden set
-python -m case_manager.eval.rag_eval                       # RAG golden set (DeepEval)
+make up-core
+make guidance          # once: the FATF/FinCEN passages it may cite
+make assistant-eval    # grade it on 56 cases, about 0.13 USD
 ```
 
-Or on Kaggle GPU (vLLM): `notebooks/kaggle_llm_eval.ipynb`.
-
-![AI investigation — triage narrative + RAG compliance answer, live](docs/image/AI_investigation.gif)
+How well it does, and what it cannot do: [design notes](docs/engineering/DESIGN_NOTES.md#assistant).
 
 ## VIII. Demo & evaluate performance of the system
 

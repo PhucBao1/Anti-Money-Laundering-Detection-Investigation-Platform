@@ -2,3 +2,9 @@
 @import "@fincrime/ui/styles.css";
 /* Tailwind skips node_modules when it looks for class names. */
 @source "../../node_modules/@fincrime/ui/src";
+
+/* The report's text and its submit button are in different columns. Submitting sends what is saved,
+   so the button gives way to a reminder while the form holds unsaved text. */
+.unsaved-reminder,
+body:has([data-unsaved]) .needs-saved-report { display: none; }
+body:has([data-unsaved]) .unsaved-reminder { display: block; }

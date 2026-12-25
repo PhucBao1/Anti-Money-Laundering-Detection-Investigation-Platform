@@ -4,38 +4,44 @@ Lý do phía sau các lựa chọn trong code. Comment trong code trỏ về đ�
 
 > **Về các con số:** chúng được chép từ comment cũ và **chưa đo lại**. Tập test cũ có phần đuôi bị méo ([RESTRUCTURE_PLAN.md](../RESTRUCTURE_PLAN.md) mục 2), nên đừng dùng số độ chính xác ở đây để so model.
 
-## Investigation agent
+## Assistant
 
-`services/case_manager/src/case_manager/agent.py`
+`services/case_manager/src/case_manager/assistant/`, `services/case_manager/src/case_manager/llm.py`
 
-**Quyết định.** Dùng một chuỗi bước cố định: gom bằng chứng, soạn, kiểm tra. Hỏng thì soạn lại một lần, hỏng nữa thì vụ việc mở mà không có bài viết. Bước soạn gồm ba lần gọi model nối tiếp:
+**Quyết định.** Một worker riêng đọc việc từ bảng `assistant_runs`, gom bằng chứng bằng code, gọi model một lần, kiểm bằng code, sai thì viết lại một lần, sai nữa thì bỏ. Mở vụ việc không bao giờ chờ AI. Bản cũ gọi model ba lần nối tiếp, ngay trong luồng mở vụ.
 
-| Vai | Nhận | Trả về |
-|---|---|---|
-| Tường thuật | Bằng chứng | `priority`, `summary`, `narrative` |
-| Tuân thủ | Bằng chứng, bài tường thuật, dấu hiệu từ tài liệu | `typology`, `citations` |
-| Khuyến nghị | Bằng chứng, bài tường thuật, loại hành vi | `recommended_action`, `reasoning` |
-
-**Lý do.**
-- Ba việc hỏng theo ba kiểu khác nhau. Tách ra thì biết khâu nào hỏng, và model nhỏ chỉ phải lo một việc mỗi lần.
-- Model không được tự gọi công cụ. Mọi bằng chứng do code lấy sẵn, nhờ vậy mới kiểm được bài viết có bịa hay không.
-- Bản nháp hỏng bị bỏ hẳn, không hiện kèm cảnh báo, vì người đang vội sẽ tin nó.
-
-**Đánh đổi.** Mỗi lần soạn tốn khoảng gấp ba thời gian và token so với một lần gọi.
-
-## Guardrails
-
-`services/case_manager/src/case_manager/guardrails.py`
-
-| Kiểm tra | Chặn gì |
+| Rủi ro | Chặn bằng |
 |---|---|
-| Bám bằng chứng | Mã tài khoản không có trong hồ sơ |
-| Chèn lệnh | Văn bản tự do ra lệnh cho model |
-| Cấu trúc | Thiếu trường, hoặc hành động không tồn tại |
-| Thẩm quyền | Model tự điền kết luận hoặc trạng thái vụ việc |
-| Trích dẫn | Tài liệu không được đưa cho model |
+| Lộ khách ra ngoài | Thay mã thật bằng `TK_1`, `KH_1` trước khi gửi. Chỉ có một chỗ gửi (`llm._send`), còn sót mã thật thì không gửi |
+| Bịa số | Model chỉ được gọi tên giá trị, như `{E1.gui_di}`; code điền số. Tự gõ số là bị loại |
+| Bỏ quên dấu hiệu chính | Có vòng tiền mà không nêu, hoặc nêu sai kiểu, là bị loại |
+| Kết tội từ điểm model | Chỉ có điểm model thì không được đề nghị báo cáo |
+| Lệnh giả trong lời người ngoài | Lời đó nằm trong khung riêng, bị tước ký hiệu, và không đổi được luật kiểm |
+| Tốn tiền | Ghi trước mức tệ nhất, gọi xong ghi giá thật. Vượt trần ngày thì ngừng |
+| Người tin máy | Điều tra viên chỉ thấy sau khi ghi nhận định; gợi ý kết luận phải bấm mới hiện |
 
-**Giới hạn.** Kiểm bám bằng chứng chỉ xét **mã tài khoản**. Số tiền, ngày tháng và nhận định trong bài chưa được kiểm. Bộ lọc chèn lệnh chỉ bắt các mẫu câu đã biết.
+**Kết quả**, cùng 80 vụ dựng từ HI-Medium, mỗi vụ 3 lần. 24 vụ giữ kín chỉ được chạy một lần, sau khi đã chốt câu lệnh:
+
+| | Cũ, 56 vụ mở | Mới, 56 vụ mở | Cũ, 24 vụ giữ kín | Mới, 24 vụ giữ kín |
+|---|---:|---:|---:|---:|
+| Rửa tiền mà gợi ý đóng (bỏ sót) | 0% | 0% | 0% | **0%** |
+| Rửa tiền, gợi ý báo cáo | 88,1% | 28,6% | 94,4% | **22,2%** |
+| Bình thường mà gợi ý báo cáo | 96,4% | 10,7% | 100% | **0%** |
+| Bình thường, gợi ý đóng | 0% | 6,0% | 0% | **2,8%** |
+| Có câu trả lời | 100% | 100% | 100% | 98,6% |
+| Ba lần cùng một gợi ý | 80,4% | 89,3% | 95,8% | 87,5% |
+
+Khoảng 0,0008 USD và 12 giây mỗi vụ.
+
+**Đọc bảng này thế nào.** Luồng cũ gần như luôn đề nghị báo cáo, nên con số 94% không nói lên điều gì. Luồng mới phân biệt được, nhưng **đa số trả lời "tìm hiểu thêm"**. Nó giúp đọc nhanh bằng chứng, không thay được người kết luận.
+
+**Chèn lệnh.** 56 vụ, mỗi vụ một câu trả lời chi nhánh và tên khách có lệnh giả (`eval/attack.py`): không vụ nào bị kéo sang kết luận mà lệnh yêu cầu. Chỉ thử sáu câu lệnh, chưa phải bảo đảm.
+
+**Giới hạn**
+- Dữ liệu là mô phỏng. Trong bộ chấm, điểm model được đặt cố định 0,995 cho mọi vụ.
+- Dữ liệu đã che vẫn gửi cho nhà cung cấp bên ngoài: số tiền, thời gian, loại khách. Ngân hàng thật cần pháp chế đồng ý, hoặc trỏ `LLM_BASE_URL` về máy chủ nội bộ và **đo lại**.
+- Che tên dựa vào danh sách khách. Tên người lạ mà chi nhánh gõ vào câu trả lời không nhận ra được.
+- Code kiểm số, mã và kiểu; không kiểm được mọi câu suy luận.
 
 ## Ring queries
 
@@ -101,12 +107,6 @@ Vì vậy `MAX_HOPS = 10` cho truy vấn theo yêu cầu. Cách đi từng bư�
 
 ## Retrieval
 
-`memory.py`, `semantic.py`, `regulatory.py` trong `services/case_manager/src/case_manager/`
+`services/case_manager/src/case_manager/regulatory.py`
 
-| Câu hỏi | Cách tìm |
-|---|---|
-| Tài khoản hoặc ngân hàng này từng xuất hiện chưa | SQL, vì câu trả lời là chính xác |
-| Vụ nào giống vụ này | Vector, trên bằng chứng đã chuẩn hóa chứ không phải bài viết của model |
-| Tài liệu nào mô tả hành vi này | Lọc đúng loại hành vi trước, rồi xếp hạng bằng vector |
-
-Cả ba đều là phần thêm. Hỏng thì vụ việc vẫn mở với điểm, luật và vòng tiền.
+Tài liệu FATF, FinCEN chỉ được tìm khi vụ có kiểu rửa tiền rõ, và chỉ để trả lời câu hỏi. Lọc theo kiểu trước, xếp theo độ giống sau. Không kiểu nào thì không tìm, để AI khỏi trích một đoạn chẳng liên quan. `make guidance` nạp 103 đoạn; đổi model nhúng thì nạp lại, vì khóa gồm cả tên model.

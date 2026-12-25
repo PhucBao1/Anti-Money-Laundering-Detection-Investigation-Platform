@@ -58,11 +58,14 @@ def _transfers(nodes: set[str], limit: int) -> pd.DataFrame:
     ids = ", ".join(_quote(n) for n in nodes)
     # A transfer between two requested accounts comes back twice, so scan extra rows to still have
     # `limit` left after de-duplication.
-    scan = _table().scan(
-        row_filter=f"node IN ({ids})",
-        selected_fields=COLUMNS,
-        limit=limit * 2)
-    frame = scan.to_pandas()
+    try:
+        frame = _table().scan(
+            row_filter=f"node IN ({ids})",
+            selected_fields=COLUMNS,
+            limit=limit * 2).to_pandas()
+    except Exception as exc:
+        # The catalog and the object store each fail in their own way.
+        raise Unavailable(f"lakehouse: {type(exc).__name__}") from exc
     if frame.empty:
         return frame
 

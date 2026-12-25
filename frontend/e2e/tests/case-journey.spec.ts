@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { claim, confirmStep, expectAccessible, signIn } from "./helpers";
+import { claim, confirmStep, expectAccessible, signIn, writeReport } from "./helpers";
 
 test("a case goes from the queue to a filed report through four people", async ({ browser }) => {
   const lan = await signIn(browser, "lan.investigator");
@@ -20,23 +20,27 @@ test("a case goes from the queue to a filed report through four people", async (
   // A question that would tip off the customer is stopped, and the text is kept.
   await lan.getByText("Hỏi chi nhánh", { exact: true }).last().click();
   await lan.getByLabel("Gửi tới").fill("Chi nhánh 1");
-  await lan.getByLabel("Câu hỏi").fill("Khách này có rửa tiền không?");
+  await lan.getByRole("textbox", { name: "Câu hỏi Hỏi như công việc" }).fill("Khách này có rửa tiền không?");
   await lan.getByLabel("Cần trả lời trước").fill((await lan.getByLabel("Cần trả lời trước").getAttribute("max"))!);
   await confirmStep(lan, "Gửi câu hỏi");
   await expect(lan.getByText(/làm lộ việc điều tra.*rua tien/)).toBeVisible();
-  await expect(lan.getByLabel("Câu hỏi")).toHaveValue("Khách này có rửa tiền không?");
+  await expect(lan.getByRole("textbox", { name: "Câu hỏi Hỏi như công việc" })).toHaveValue("Khách này có rửa tiền không?");
 
   await lan.getByLabel("Đáng ngờ, cần báo cáo").check();
   await lan.getByLabel("Lý do", { exact: true }).first().fill("Không thấy lý do kinh doanh.");
   await confirmStep(lan, "Lưu kết luận");
-  await lan.getByLabel("Nội dung báo cáo").fill("Khách chuyển tiền qua nhiều ngân hàng rồi nhận lại gần đủ.");
+  // An unfinished report has no button to send it on.
+  await expect(lan.getByText("Còn thiếu")).toBeVisible();
+  await expect(lan.getByRole("button", { name: "Trình kiểm soát" })).toHaveCount(0);
+  await writeReport(lan, "Khách chuyển tiền qua nhiều ngân hàng rồi nhận lại gần đủ.");
+  await expectAccessible(lan);
   await confirmStep(lan, "Trình kiểm soát");
   await expect(lan.getByText("Đang chờ người kiểm soát")).toBeVisible();
   await expect(lan.getByRole("button", { name: "Đồng ý, chuyển ký" })).toHaveCount(0);
 
   const hoa = await signIn(browser, "hoa.controller");
   await hoa.goto("/approvals");
-  await hoa.goto(address);
+  await hoa.goto(`${address}?tab=report`);
   await expect(hoa.getByText("nhận lại gần đủ")).toBeVisible();
   await hoa.getByText("Trả lại cho người lập").click();
   await hoa.getByLabel("Cần sửa gì").fill("Ghi thêm số tiền.");
@@ -47,8 +51,9 @@ test("a case goes from the queue to a filed report through four people", async (
   await expect(lan.locator("tbody tr").first()).toBeVisible();
   await lan.goto(address);
   await expect(lan.getByText("Ghi thêm số tiền.")).toBeVisible();
-  await lan.getByLabel("Nội dung báo cáo").fill("Bản sửa: đã ghi số tiền.");
+  await writeReport(lan, "Bản sửa: đã ghi số tiền.");
   await confirmStep(lan, "Trình kiểm soát");
+  await expect(lan.getByText("Đang chờ người kiểm soát")).toBeVisible();
 
   await hoa.goto(address);
   await confirmStep(hoa, "Đồng ý, chuyển ký");

@@ -98,6 +98,8 @@ Người kiểm soát và người đại diện hợp pháp có thể là một
 | Khách | **Chuyển tiền và câu hỏi** (`bank-demo`) | Khách hàng | Có | US-4.5, 4.7 |
 | Chung | Đăng nhập; báo cáo bổ sung hoặc thay thế; hoãn case | Tùy màn hình | Chưa | US-1.9, 3.14 |
 
+**Đã có trong `frontend/`:** trang chủ, hàng đợi AML, chi tiết case, phê duyệt, khách hàng, dòng tiền toàn màn hình, soạn báo cáo, kịch bản và luật, nhật ký của từng vụ. Các màn hình còn lại chưa làm.
+
 Mục nào vai không có quyền thì ẩn. Mở thẳng địa chỉ thì thấy trang báo hết quyền, và **server vẫn phải tự kiểm**.
 
 ---
@@ -144,11 +146,11 @@ Mục nào vai không có quyền thì ẩn. Mở thẳng địa chỉ thì th�
 ```
 
 - **Cột phải luôn là một việc.** Đủ năm mục thì ô kiểm tra đổi thành ô kết luận, lưu xong thì đổi thành nút soạn báo cáo.
-- **Mở ra là thấy bằng chứng**, vì trợ lý AI đã gom trước. Gợi ý kết luận phải bấm mới hiện (xem 5.1).
+- **Mở ra là thấy bằng chứng.** Phần AI viết hiện sau khi điều tra viên ghi nhận định; gợi ý kết luận phải bấm mới hiện (xem 5.1).
 - Bấm "xem 3 giao dịch" thì mở bảng và tô đúng các dòng đó.
 - Chưa trình báo cáo thì còn sửa lại kết luận được, có ghi nhật ký.
 - Vai khác mở vụ việc thì chỉ xem được, và thấy ai đang xử lý.
-- "Hỏi trợ lý AI" dùng đúng các công cụ cố định của agent, không chạy SQL.
+- "Hỏi trợ lý AI" chỉ trả lời từ bằng chứng của vụ đang mở, không gọi công cụ, không chạy SQL.
 - Yêu cầu gửi chi nhánh bị chặn nếu có từ làm lộ việc điều tra.
 
 | Phím | Việc | Phím | Việc |

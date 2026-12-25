@@ -27,6 +27,19 @@ export async function confirmStep(page: Page, name: string): Promise<void> {
   await page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
 }
 
+/** Fills in what the platform cannot know and saves it. */
+export async function writeReport(page: Page, description: string): Promise<void> {
+  await page.getByRole("navigation", { name: "Phần của vụ việc" }).getByRole("link", { name: "Báo cáo" }).click();
+  await page.getByLabel(/^Khoản 2 Điều 28/).check();
+  await page.getByLabel("Đã xong", { exact: true }).check();
+  await page.getByLabel("IV.3. Mô tả sự việc").fill(description);
+  await page.getByLabel("IV.4. Cơ sở nghi ngờ").fill("Không thấy lý do kinh doanh.");
+  // Submitting sends the saved text, so it is not on offer while there is newer text.
+  await expect(page.getByRole("button", { name: "Trình kiểm soát" })).toBeHidden();
+  await page.getByRole("button", { name: "Lưu báo cáo" }).click();
+  await expect(page.getByRole("button", { name: "Trình kiểm soát" })).toBeVisible();
+}
+
 export async function expectAccessible(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);

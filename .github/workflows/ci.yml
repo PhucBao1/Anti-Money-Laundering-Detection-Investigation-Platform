@@ -129,49 +129,48 @@ jobs:
           sys.stdout.flush()
           os._exit(code)"
 
-  llm-eval:
-    name: LLM eval (narrative + RAG golden sets)
+  # The checks that need no model run with the other tests. This grades the real one.
+  assistant-eval:
+    name: Assistant on the graded cases
     runs-on: ubuntu-latest
-    # Same lightweight trigger convention as `flink` below — scoped to the paths that can
-    # actually break it, not every push.
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, 'eval') ||
-      contains(github.event.head_commit.message, 'llm') ||
-      contains(github.event.head_commit.message, 'prompt') ||
-      github.event_name == 'pull_request'
+    timeout-minutes: 20
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
+
+      # A green job that graded nothing must say so.
+      - name: Is there a key?
+        id: key
+        run: |
+          if [ -n "$LLM_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Assistant NOT graded::No LLM_API_KEY secret, so no model was called."
+            echo "## Assistant: NOT RUN (chưa chạy)" >> "$GITHUB_STEP_SUMMARY"
+            echo "This job is green because it had no \`LLM_API_KEY\` secret, not because the assistant passed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.key.outputs.present
         with:
           python-version: "3.10"
           cache: pip
 
-      - name: Install + start Ollama (CPU, same dev fallback llm.py talks to)
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve &
-          for i in $(seq 1 30); do curl -sf http://localhost:11434 >/dev/null && break; sleep 2; done
-          ollama pull qwen2.5:3b-instruct
-
       - name: Install
+        if: steps.key.outputs.present
+        run: pip install -r services/case_manager/requirements.lock
+
+      - name: Grade the open cases
+        if: steps.key.outputs.present
+        env:
+          PYTHONPATH: libs/fincrime_core/src:services/case_manager/src
         run: |
-          pip install --upgrade pip
-          pip install -r services/case_manager/requirements.lock
-          pip install "$(grep '^deepeval==' requirements/dev.lock)"
-
-      - name: Narrative golden set (deterministic gate)
-        env:
-          LLM_BASE_URL: http://localhost:11434/v1
-          LLM_MODEL: qwen2.5:3b-instruct
-        run: python -m case_manager.eval.gate
-
-      - name: RAG compliance golden set (deterministic + DeepEval)
-        env:
-          LLM_BASE_URL: http://localhost:11434/v1
-          LLM_MODEL: qwen2.5:3b-instruct
-        run: python -m case_manager.eval.rag_eval
-        continue-on-error: true
+          set -o pipefail
+          python -m case_manager.eval.run --budget 0.5 | tee grades.txt
+          { echo '## Assistant'; echo '```'; cat grades.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   console:
     name: Console (types, lint, tests, API client)

@@ -48,7 +48,7 @@ export async function takeStep(caseId: string, step: Step, version: number, form
   const bodies: Record<Step, object> = {
     assess: { leaning: text("leaning"), reason: text("reason") },
     conclude: { conclusion: text("conclusion"), reason: text("reason"), crime_signs: form.get("crime_signs") === "on" },
-    submit: { summary: text("summary") },
+    submit: {},
     approve: {},
     return: { reason: text("reason") },
     file: { confirmation_code: text("confirmation_code") },
@@ -56,7 +56,7 @@ export async function takeStep(caseId: string, step: Step, version: number, form
     resume: {},
     assign: { username: text("username") },
   };
-  const body = { version, ...bodies[step] } as Bodies["Conclusion"] & Bodies["Submission"] & Bodies["Filing"] &
+  const body = { version, ...bodies[step] } as Bodies["Conclusion"] & Bodies["Filing"] &
     Bodies["Snooze"] & Bodies["Assign"] & Bodies["Assessment"];
   return outcome(await load((await api()).POST(route, { params: { path: { case_id: caseId } }, body })));
 }
@@ -78,6 +78,47 @@ export async function recordAnswer(caseId: string, requestId: string, form: Form
   return outcome(await load(client.POST("/api/v1/cases/{case_id}/information-requests/{request_id}:answer", {
     params: { path: { case_id: caseId, request_id: requestId } },
     body: { answer: String(form.get("answer") ?? "") },
+  })));
+}
+
+const ASSISTANT = {
+  brief: "/api/v1/cases/{case_id}/assistant:brief",
+  draft: "/api/v1/cases/{case_id}/assistant:draft-report",
+} as const;
+
+export async function startAssistant(caseId: string, what: keyof typeof ASSISTANT): Promise<Outcome> {
+  const route = ASSISTANT[what];
+  if (!route) return { ok: false, message: "Việc này không có." };
+  return outcome(await load((await api()).POST(route, { params: { path: { case_id: caseId } } })));
+}
+
+export async function askAssistant(caseId: string, form: FormData): Promise<Outcome> {
+  const body = { question: String(form.get("question") ?? "").trim() };
+  return outcome(await load((await api()).POST("/api/v1/cases/{case_id}/assistant:ask", { params: { path: { case_id: caseId } }, body })));
+}
+
+export async function stopAssistant(caseId: string, runId: string): Promise<Outcome> {
+  return outcome(await load((await api()).POST("/api/v1/cases/{case_id}/assistant/runs/{run_id}:stop", {
+    params: { path: { case_id: caseId, run_id: runId } },
+  })));
+}
+
+export async function assistantBusy(caseId: string): Promise<boolean> {
+  const { data } = await load((await api()).GET("/api/v1/cases/{case_id}/assistant/busy", { params: { path: { case_id: caseId } } }));
+  return data ?? false;
+}
+
+export async function saveReport(caseId: string, revision: number, form: FormData): Promise<Outcome> {
+  const completed = form.get("completed");
+  const content = {
+    clauses: form.getAll("clauses").map(String),
+    crimes: form.getAll("crimes").map(String),
+    description: String(form.get("description") ?? ""),
+    grounds: String(form.get("grounds") ?? ""),
+    completed: completed === null ? null : completed === "yes",
+  };
+  return outcome(await load((await api()).PUT("/api/v1/cases/{case_id}/report", {
+    params: { path: { case_id: caseId } }, body: { revision, content },
   })));
 }
 

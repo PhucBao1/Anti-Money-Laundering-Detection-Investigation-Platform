@@ -1,175 +1,124 @@
-"""Retrieve published FATF/FinCEN red-flag indicators that match a case.
+"""Find the passages of published guidance that help answer a question about a case.
 
-Typology is an exact filter and cosine similarity ranks within it, so a structuring indicator
-is never returned for a pure ring case. The default embedding model is multilingual.
-Optional: without pgvector, an embedding server or a corpus, lookups return nothing.
+The documents are public: FATF and FinCEN lists of warning signs. Only passages filed under the
+case's own patterns are considered, then ranked by meaning. Optional: without the documents,
+questions are answered from the case alone.
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 
+from case_manager import llm
+from case_manager.assistant.evidence import CaseFile
+from case_manager.assistant.masking import Masker
 from case_manager.store import connect
 
 logger = logging.getLogger(__name__)
 
-# Configured separately from semantic.py, which embeds cases rather than this corpus.
-EMBED_MODEL = os.getenv("REG_EMBED_MODEL", "bge-m3")
-EMBED_DIM = int(os.getenv("REG_EMBED_DIM", "1024"))
-
 DEFAULT_CHUNKS = Path(__file__).resolve().parents[4] / "data" / "regulatory" / "chunks.jsonl"
+BATCH = 64
 
+# The corpus names patterns differently from the rules.
+FILED_UNDER = {"BURST": ["RAPID_MOVEMENT"], "STRUCTURING": ["STRUCTURING", "NEW_ACCOUNT"],
+               "LAYERING": ["LAYERING", "RAPID_MOVEMENT", "SHELL_ENTITY"]}
 
+# `embed_model`: vectors of two models cannot be compared, even with the same length.
 DDL = """
 CREATE EXTENSION IF NOT EXISTS vector;
-
-CREATE TABLE IF NOT EXISTS regulatory_chunks (
-    chunk_id    TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS regulatory_passages (
+    embed_model TEXT NOT NULL,
+    chunk_id    TEXT NOT NULL,
     source      TEXT NOT NULL,
-    section     TEXT,
     page_start  INT,
     page_end    INT,
     typologies  TEXT[] NOT NULL,
     body        TEXT NOT NULL,
-    embedding   vector(%(dim)s) NOT NULL
+    embedding   vector(%(dim)s) NOT NULL,
+    PRIMARY KEY (embed_model, chunk_id)
 );
-
--- The typology filter runs first and is exact; a GIN index makes the array-overlap cheap.
-CREATE INDEX IF NOT EXISTS regulatory_typologies ON regulatory_chunks USING gin (typologies);
-
--- Cosine ANN for the fuzzy rank within the filtered set.
-CREATE INDEX IF NOT EXISTS regulatory_ann
-    ON regulatory_chunks USING ivfflat (embedding vector_cosine_ops) WITH (lists = 50);
+CREATE INDEX IF NOT EXISTS regulatory_passages_typologies
+    ON regulatory_passages USING gin (typologies);
 """
 
 
 def init_schema(dsn: str | None = None) -> None:
-    """Create the corpus table if pgvector is available; otherwise log a warning."""
+    """Create the table if pgvector is available; otherwise log a warning."""
     try:
         with connect(dsn) as conn, conn.cursor() as cur:
-            cur.execute(DDL % {"dim": EMBED_DIM})
-            conn.commit()
+            cur.execute(DDL % {"dim": llm.EMBED_DIM})
     except Exception:
-        logger.warning("pgvector schema unavailable; regulatory retrieval is off", exc_info=True)
+        logger.warning("pgvector unavailable: answers will not quote guidance", exc_info=True)
 
 
-def _embed(text: str) -> list[float]:
-    from case_manager.llm import _embed_client as _client
-
-    response = _client().embeddings.create(model=EMBED_MODEL, input=text)
-    return response.data[0].embedding
-
-
-def case_typologies(pack: dict) -> list[str]:
-    """Return the typologies used to filter the corpus: every fired rule, plus CYCLE for a ring.
-
-    The corpus chunker tags passages with the same names.
-    """
-    typ = {r.get("typology", "").upper() for r in pack.get("rules", []) if r.get("typology")}
-    if pack.get("ring"):
-        typ.add("CYCLE")
-    return sorted(t for t in typ if t)
+def _filed_under(file: CaseFile) -> list[str]:
+    shown = {hit.typology for alert in file.alerts for hit in alert.rule_hits}
+    shown |= {"CYCLE"} if any(alert.ring for alert in file.alerts) else set()
+    return sorted({name for typology in shown for name in FILED_UNDER.get(typology, [typology])})
 
 
-def _query_text(pack: dict) -> str:
-    """Describe the money movement in a few words, as the text to embed for ranking."""
-    parts = []
-    if pack.get("ring"):
-        r = pack["ring"]
-        parts.append(f"funds moved through a {r.get('hops','?')}-hop cycle returning to the origin")
-    for rule in pack.get("rules", []):
-        if rule.get("typology"):
-            parts.append(rule["typology"].replace("-", " ").lower())
-    return "; ".join(parts) or "suspicious transaction pattern"
-
-
-def relevant_indicators(pack: dict, limit: int = 4, dsn: str | None = None) -> list[dict]:
-    """Return the best-matching indicators, each with its source and pages.
-
-    Returns nothing for a case without a typology, since any match would be generic.
-    """
-    typ = case_typologies(pack)
-    if not typ:
+def relevant(file: CaseFile, question: str, masker: Masker, ledger: llm.Ledger,
+             run_id: str | None = None, limit: int = 3, dsn: str | None = None) -> list[dict]:
+    """Return the passages closest to the question. Nothing when any part is missing."""
+    typologies = _filed_under(file)
+    if not typologies:
         return []
-
-    try:
-        vector = _embed(_query_text(pack))
-    except Exception:
-        logger.warning("embedding unavailable; no regulatory retrieval", exc_info=True)
-        return []
-
-    sql = """
-    SELECT chunk_id, source, section, page_start, page_end, typologies, body,
-           1 - (embedding <=> %(vec)s::vector) AS similarity
-    FROM regulatory_chunks
-    WHERE typologies && %(typ)s::text[]          -- exact: only indicators filed under this case's typologies
-    ORDER BY embedding <=> %(vec)s::vector        -- fuzzy: nearest within that set
-    LIMIT %(limit)s
-    """
     try:
         with connect(dsn) as conn, conn.cursor() as cur:
-            cur.execute(sql, {"vec": vector, "typ": typ, "limit": limit})
-            rows = cur.fetchall()
+            cur.execute("SELECT EXISTS (SELECT 1 FROM regulatory_passages WHERE embed_model = %s"
+                        " AND typologies && %s)", (llm.EMBED_MODEL, typologies))
+            # Do not pay for an embedding there is nothing to compare with.
+            if not cur.fetchone()[0]:
+                return []
+            vector, = llm.embed([masker.mask_free_text(question)], masker, ledger, run_id)
+            cur.execute("SELECT source, page_start, page_end, body FROM regulatory_passages"
+                        " WHERE embed_model = %s AND typologies && %s"
+                        " ORDER BY embedding <=> %s::vector LIMIT %s",
+                        (llm.EMBED_MODEL, typologies, vector, limit))
+            return [{"source": source, "pages": f"{first}-{last}" if first != last else str(first),
+                     "text": body} for source, first, last, body in cur.fetchall()]
+    except llm.OverBudget:
+        raise
     except Exception:
-        logger.warning("regulatory query failed", exc_info=True)
+        logger.warning("guidance lookup failed", exc_info=True)
         return []
-
-    return [
-        {"chunk_id": r[0], "source": r[1], "section": r[2],
-         "pages": f"{r[3]}-{r[4]}" if r[3] != r[4] else str(r[3]),
-         "typologies": r[5], "text": r[6], "similarity": round(float(r[7]), 3)}
-        for r in rows
-    ]
-
-
-def citation_corpus(dsn: str | None = None) -> set[str]:
-    """Return every source name in the corpus."""
-    try:
-        with connect(dsn) as conn, conn.cursor() as cur:
-            cur.execute("SELECT DISTINCT source FROM regulatory_chunks")
-            return {r[0] for r in cur.fetchall()}
-    except Exception:
-        logger.warning("could not read the citation corpus", exc_info=True)
-        return set()
 
 
 def load(chunks_path: Path = DEFAULT_CHUNKS, dsn: str | None = None) -> int:
-    """Embed every chunk and upsert it by `chunk_id`. Return the number loaded."""
+    """Embed every passage that is not stored yet. Return how many were added."""
     if not chunks_path.exists():
-        logger.error("no chunks at %s — run pipelines.rag.chunk_regulatory first", chunks_path)
-        return 0
-
+        raise SystemExit(f"no {chunks_path}; run `python -m pipelines.rag.chunk_regulatory`")
     init_schema(dsn)
-    rows = [json.loads(line) for line in chunks_path.open()]
-    loaded = 0
+    # Passages about no pattern in particular are never looked up.
+    rows = [row for row in map(json.loads, chunks_path.open()) if row["typologies"] != ["GENERAL"]]
     with connect(dsn) as conn, conn.cursor() as cur:
-        for c in rows:
-            try:
-                vector = _embed(c["text"])
-            except Exception:
-                logger.warning("embed failed for %s; skipping", c["chunk_id"], exc_info=True)
-                continue
-            cur.execute(
-                "INSERT INTO regulatory_chunks "
-                "(chunk_id, source, section, page_start, page_end, typologies, body, embedding) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) "
-                "ON CONFLICT (chunk_id) DO UPDATE SET embedding = EXCLUDED.embedding, body = EXCLUDED.body",
-                (c["chunk_id"], c["source"], c["section"], c["page_start"], c["page_end"],
-                 c["typologies"], c["text"], vector))
-            loaded += 1
-            if loaded % 100 == 0:
-                conn.commit()
-                logger.info("loaded %d/%d", loaded, len(rows))
-        conn.commit()
-    logger.info("loaded %d regulatory chunks into pgvector", loaded)
-    return loaded
+        cur.execute("SELECT chunk_id FROM regulatory_passages WHERE embed_model = %s",
+                    (llm.EMBED_MODEL,))
+        stored = {row[0] for row in cur.fetchall()}
+    missing = [row for row in rows if row["chunk_id"] not in stored]
+    ledger = llm.PostgresLedger()
+    for start in range(0, len(missing), BATCH):
+        batch = missing[start:start + BATCH]
+        # Public text, but it still leaves through the same door and its contact addresses go.
+        masker = Masker()
+        vectors = llm.embed([masker.mask_free_text(row["text"]) for row in batch], masker, ledger)
+        with connect(dsn) as conn, conn.cursor() as cur:
+            for row, vector in zip(batch, vectors):
+                cur.execute("INSERT INTO regulatory_passages (embed_model, chunk_id, source,"
+                            " page_start, page_end, typologies, body, embedding)"
+                            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                            (llm.EMBED_MODEL, row["chunk_id"], row["source"], row["page_start"],
+                             row["page_end"], row["typologies"], row["text"], vector))
+    return len(missing)
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    load()
+    from case_manager import store
+
+    store.init_schema()
+    print(f"added {load()} passages")
 
 
 if __name__ == "__main__":

@@ -15,15 +15,15 @@
 
 | Bước | Việc | Gồm | Xong khi |
 |---|---|---|---|
-| **1. Nền chạy được** (đang làm) | Dọn repo, lấy lại file thiếu, sửa lỗi, đăng nhập | Slice 0 trừ phần đo lại model và B10; US-1.9 | Một giao dịch thử thành vụ việc có điểm, giờ, tiền đúng; tắt từng phần giữa chừng không mất giao dịch hay vụ việc |
+| **1. Nền chạy được** (đã làm) | Dọn repo, lấy lại file thiếu, sửa lỗi, đăng nhập | Slice 0 trừ phần đo lại model và B10; US-1.9 | Một giao dịch thử thành vụ việc có điểm, giờ, tiền đúng; tắt từng phần giữa chừng không mất giao dịch hay vụ việc |
 | **2. Sắp lại cấu trúc** | Dời thư mục, luật import | [Giai đoạn 4 của RESTRUCTURE_PLAN](../RESTRUCTURE_PLAN.md#10-lộ-trình) | Luồng ở bước 1 và mọi test cho kết quả như trước |
-| **3. Giao diện và vụ việc** | Hàng đợi theo khách, chi tiết, duyệt hai người | US-1.1, 1.4 đến 1.7, 1.10 đến 1.15 | Xử lý xong một vụ trên giao diện |
-| **4. Trợ lý AI** | Tóm tắt, hỏi đáp, nháp báo cáo | Slice 3; phần nào vào bản đầu thì xem [PRD](PRD.md#3-bản-đầu-gồm-gì) | Nháp được duyệt, mọi số truy được về bằng chứng |
-| **5. Luật và đồ thị** | Cấu hình luật, chạy thử luật, tìm vòng tiền trên toàn bộ giao dịch, đồ thị toàn màn hình | US-2.6, 2.8, 2.9, 2.10 | Đổi ngưỡng không sửa code, thấy trước tác động |
+| **3. Giao diện và vụ việc** (đã làm) | Hàng đợi theo khách, chi tiết, duyệt hai người | US-1.1, 1.4 đến 1.7, 1.10 đến 1.15 | Xử lý xong một vụ trên giao diện |
+| **4. Trợ lý AI** (đã làm bản đầu) | Tóm tắt, hỏi đáp, nháp báo cáo | Slice 3; phần nào vào bản đầu thì xem [PRD](PRD.md#3-bản-đầu-gồm-gì) | Nháp được duyệt, mọi số truy được về bằng chứng |
+| **5. Luật và đồ thị** (đã làm) | Cấu hình luật, chạy thử luật, tìm vòng tiền trên toàn bộ giao dịch, đồ thị toàn màn hình | US-2.6, 2.8, 2.9, 2.10 | Đổi ngưỡng không sửa code, thấy trước tác động |
 | **6. Đo lại và nâng model** | Đo lại model cũ trước, rồi mới thêm feature và model | Giai đoạn 2 của RESTRUCTURE_PLAN, B10; US-1.2, 1.3, 1.8, 2.1 đến 2.5, 2.7 | `docs/results.md` tái tạo bằng một lệnh |
 | **7. Mở rộng** | Lừa đảo, biết khách hàng, quản trị | Slice 4, 5, 6 | Theo từng slice |
 
-**Bản đầu là bước 1–4.**
+**Bản đầu là bước 1–4.** "Đã làm" nghĩa là có trên nhánh và đã qua test, chưa có người dùng thật thử. Phần còn thiếu của từng bước ghi trong [nhật ký](../WORKLOG.md).
 
 **Vì sao thứ tự này**
 - **Dời repo ở bước 2:** bước 1 cho một luồng chạy thật để kiểm việc dời, và giao diện, AI được viết thẳng vào chỗ đúng.

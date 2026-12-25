@@ -4,6 +4,47 @@ Mục mới nhất nằm trên. Mỗi mục ghi: đã làm, quyết định, ph�
 
 ---
 
+## 2026-12-25 · Trợ lý AI và trang báo cáo
+
+**Đã làm** (US-3.4, 3.12, 3.13 bản đầu)
+- Nối `gpt-6-luna`. Trợ lý là một dịch vụ riêng (`assistant`), đọc việc từ database. Mở vụ việc không còn chờ AI.
+- Trước khi gửi, mã thật đổi thành `TK_1`, `KH_1`. Còn sót mã thật thì không gửi. Khóa API chỉ dịch vụ này cầm.
+- Tóm tắt hai phía: điều đáng ngờ, có thể bình thường vì sao, chưa biết gì. Số do hệ thống điền. Bấm vào thì tô đúng giao dịch.
+- Hỏi đáp trong một vụ, có trích tài liệu FATF, FinCEN (`make guidance`).
+- Trang báo cáo sáu phần theo Mẫu 01. Máy điền phần có sẵn, người viết mục IV, AI chỉ nháp IV.3 và IV.4. Thiếu phần bắt buộc thì không trình được. Người duyệt đọc đúng bản đã trình, sửa sau đó không ảnh hưởng.
+- Bỏ luồng AI cũ, bộ chấm cũ, notebook Kaggle và file compose Ollama. Còn dùng được máy chủ nội bộ qua `LLM_BASE_URL`, nhưng **chưa đo lại** với model khác.
+- GitHub: job chấm AI chỉ gọi thật khi có secret, không có thì ghi rõ "chưa chạy".
+
+**Quyết định**
+- AI chỉ hiện sau khi điều tra viên ghi nhận định. Gợi ý kết luận phải bấm mới thấy.
+- Trần 1 USD mỗi ngày (`LLM_DAILY_BUDGET_USD`). Ghi trước mức tệ nhất, nên lỡ sập giữa chừng cũng không giấu được tiền đã tiêu.
+- Giấy tờ khách còn thiếu chỉ **cảnh báo**, không chặn trình, vì hệ thống chưa có hồ sơ khách.
+- Còn chữ chưa lưu thì ẩn nút trình, vì hệ thống gửi bản đã lưu.
+
+**Phát hiện**
+- **Luồng AI cũ đề nghị báo cáo gần như mọi vụ**: 100% ca bình thường trong bộ giữ kín. Luồng mới: 0%. Cả hai không bỏ sót vụ nào.
+- Đổi lại, luồng mới thận trọng: chỉ 22% vụ rửa tiền được đề nghị báo cáo thẳng, phần lớn còn lại là "tìm hiểu thêm". Bảng đủ ở [ghi chú thiết kế](engineering/DESIGN_NOTES.md#assistant).
+- Khoảng 0,0008 USD và 12 giây mỗi vụ. Cả đợt làm và đo tốn chưa tới 1 USD.
+
+**Kiểm tra**
+- Không mã thật nào có trong nội dung gửi đi, kiểm trên cả 80 vụ và ba loại việc.
+- 56 vụ có lệnh giả trong câu trả lời chi nhánh và tên khách: không vụ nào bị kéo sang kết luận mà lệnh yêu cầu. Mới thử sáu câu lệnh.
+- Đi trọn trên trình duyệt với AI thật và với AI tắt.
+- Test nhanh và Postgres 736 đạt, Spark 30 đạt, `make e2e` 8 đạt, 5 bài dừng hệ thống đều đạt. Flink không đổi, để GitHub chạy.
+- Bài dừng hệ thống từng trượt vì hàm phụ đọc hết 400 vụ đang mở, chậm tới mức dữ liệu mồi hết hạn. Giờ chỉ đọc vụ của tài khoản thử: từ 10 phút còn 2 phút.
+
+**Còn lại**
+- Hai mươi tám loại tội phạm ở mục IV.5 mới có danh sách rút gọn.
+- Chưa có báo cáo bổ sung hoặc thay thế, chưa xuất ra file.
+- `platform/iac/azure` vẫn khai vLLM và model nhúng cũ, chưa sửa theo.
+
+**Cần bạn quyết**
+- Số khoản ở Điều 27, 28 lấy từ bản tóm tắt. Cần người đối chiếu văn bản luật hiện hành trước khi dùng thật.
+- Bộ luật phát hiện hiện tại gần như không bắt được gì (xem mục dưới). Có muốn làm luật nhìn cửa sổ dài hơn không?
+- Muốn GitHub tự chấm AI thì thêm secret `LLM_API_KEY`.
+
+---
+
 ## 2026-12-25 · Luật có phiên bản và chạy thử
 
 **Đã làm** (US-2.6, 2.8)

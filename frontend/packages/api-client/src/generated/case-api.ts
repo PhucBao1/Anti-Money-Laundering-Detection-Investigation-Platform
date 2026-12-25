@@ -147,7 +147,7 @@ export interface paths {
         };
         /**
          * Get Scores
-         * @description Return the scores, what drove them and the AI write-up.
+         * @description Return the scores and what drove them.
          *
          *     An investigator gets 409 until they have recorded their own assessment.
          */
@@ -291,7 +291,7 @@ export interface paths {
         put?: never;
         /**
          * Submit
-         * @description Send the report to the controller.
+         * @description Send the saved report to the controller. 422 names the parts still empty.
          */
         post: operations["submit_api_v1_cases__case_id__submit_post"];
         delete?: never;
@@ -434,7 +434,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cases/{case_id}/ask": {
+    "/api/v1/cases/{case_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Report
+         * @description Return the report: the draft, or what was submitted once it is with the approvers.
+         */
+        get: operations["get_report_api_v1_cases__case_id__report_get"];
+        /**
+         * Save Report
+         * @description Save the parts a person writes.
+         */
+        put: operations["save_report_api_v1_cases__case_id__report_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Assistant
+         * @description Return what the assistant wrote. An investigator gets 409 until they have assessed.
+         */
+        get: operations["get_assistant_api_v1_cases__case_id__assistant_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant/busy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant Busy
+         * @description Whether an answer is on its way. For a page that waits: it reveals nothing, so it is not
+         *     recorded as a view.
+         */
+        get: operations["assistant_busy_api_v1_cases__case_id__assistant_busy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant:brief": {
         parameters: {
             query?: never;
             header?: never;
@@ -444,13 +509,67 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask Case
-         * @description Answer a question about one alert of the case, using only its evidence.
-         *
-         *     Synchronous. Expect 30 seconds to 3 minutes when the model runs on CPU.
-         *     If no grounded answer is found, returns a refusal with `grounded: false`.
+         * Write Brief
+         * @description Weigh the case again, for instance after new evidence.
          */
-        post: operations["ask_case_api_v1_cases__case_id__ask_post"];
+        post: operations["write_brief_api_v1_cases__case_id__assistant_brief_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant:draft-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Report
+         * @description Draft sections IV.3 and IV.4. The draft changes nothing until a person copies it.
+         */
+        post: operations["draft_report_api_v1_cases__case_id__assistant_draft_report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant:ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Assistant
+         * @description Ask about this case. Read the answer from `GET .../assistant`.
+         */
+        post: operations["ask_assistant_api_v1_cases__case_id__assistant_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/assistant/runs/{run_id}:stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Assistant */
+        post: operations["stop_assistant_api_v1_cases__case_id__assistant_runs__run_id__stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -810,6 +929,15 @@ export interface components {
             /** Transfers */
             transfers: components["schemas"]["Transfer"][];
         };
+        /** Answer */
+        Answer: {
+            /** Answered */
+            answered: boolean;
+            /** Sentences */
+            sentences: components["schemas"]["Point"][];
+            /** Facts */
+            facts: components["schemas"]["AssistantFact"][];
+        };
         /** Assessment */
         Assessment: {
             /** Version */
@@ -828,6 +956,67 @@ export interface components {
             version: number;
             /** Username */
             username: string;
+        };
+        /** Assistant */
+        Assistant: {
+            /** Enabled */
+            enabled: boolean;
+            /** Out Of Date */
+            out_of_date: boolean;
+            /** Runs */
+            runs: components["schemas"]["AssistantRun"][];
+        };
+        /** AssistantFact */
+        AssistantFact: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Segments */
+            segments: components["schemas"]["TextPart"][];
+            /** Alerts */
+            alerts: string[];
+            /** Transactions */
+            transactions: string[];
+            /** Untrusted */
+            untrusted: boolean;
+        };
+        /** AssistantRun */
+        AssistantRun: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "brief" | "question" | "report";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "stopped";
+            /** Failure */
+            failure: string | null;
+            /** Question */
+            question: string | null;
+            /** Asked By */
+            asked_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            brief?: components["schemas"]["Brief"] | null;
+            answer?: components["schemas"]["Answer"] | null;
+            report?: components["schemas"]["ReportDraft"] | null;
+        };
+        /** Attachments */
+        Attachments: {
+            statement: components["schemas"]["Statement"];
+            /** Has Ring */
+            has_ring: boolean;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -873,6 +1062,26 @@ export interface components {
              * Format: date-time
              */
             due_at: string;
+        };
+        /** Brief */
+        Brief: {
+            /** Supporting */
+            supporting: components["schemas"]["Point"][];
+            /** Against */
+            against: components["schemas"]["Point"][];
+            /** Unknown */
+            unknown: components["schemas"]["Unknown"][];
+            /** Pattern */
+            pattern: string;
+            /**
+             * Suggestion
+             * @enum {string}
+             */
+            suggestion: "report" | "look_further" | "close";
+            /** Reason */
+            reason: components["schemas"]["TextPart"][];
+            /** Facts */
+            facts: components["schemas"]["AssistantFact"][];
         };
         /** Case */
         Case: {
@@ -1170,6 +1379,34 @@ export interface components {
             /** Threshold */
             threshold?: string | null;
         };
+        /**
+         * Content
+         * @description What a person writes.
+         */
+        Content: {
+            /**
+             * Clauses
+             * @default []
+             */
+            clauses: string[];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Grounds
+             * @default
+             */
+            grounds: string;
+            /**
+             * Crimes
+             * @default []
+             */
+            crimes: string[];
+            /** Completed */
+            completed?: boolean | null;
+        };
         /** Edits */
         Edits: {
             /** Alert At */
@@ -1234,6 +1471,34 @@ export interface components {
             version: number;
             /** Confirmation Code */
             confirmation_code: string;
+        };
+        /** Flow */
+        Flow: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "internal" | "between_others";
+            /** Accounts */
+            accounts: string[];
+            /** Currency */
+            currency: string;
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: number;
+        };
+        /** FlowTotal */
+        FlowTotal: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1313,6 +1578,13 @@ export interface components {
             /** Previous Case Id */
             previous_case_id: string | null;
         };
+        /** Point */
+        Point: {
+            /** Segments */
+            segments: components["schemas"]["TextPart"][];
+            /** Evidence */
+            evidence: string[];
+        };
         /**
          * Problem
          * @description Every refusal. `code` is stable; `detail` is for a developer.
@@ -1332,8 +1604,6 @@ export interface components {
         Question: {
             /** Question */
             question: string;
-            /** Alert Id */
-            alert_id?: string | null;
         };
         /**
          * Reason
@@ -1353,6 +1623,112 @@ export interface components {
             evidence: {
                 [key: string]: unknown;
             };
+        };
+        /** RelatedAccount */
+        RelatedAccount: {
+            /** Account */
+            account: string;
+            /** Party Id */
+            party_id: string | null;
+            /** Name */
+            name: string | null;
+        };
+        /** Report */
+        Report: {
+            /** Revision */
+            revision: number;
+            content: components["schemas"]["ReportContent"];
+            /** Missing */
+            missing: string[];
+            reporter: components["schemas"]["Reporter"];
+            /** Previous Case Id */
+            previous_case_id: string | null;
+            signatures: components["schemas"]["Signatures"];
+            customer: components["schemas"]["ReportCustomer"];
+            /** Related */
+            related: components["schemas"]["RelatedAccount"][];
+            transactions: components["schemas"]["ReportTransactions"];
+            /**
+             * Detected At
+             * Format: date-time
+             */
+            detected_at: string;
+            /** Done */
+            done: components["schemas"]["ReportStep"][];
+            attachments: components["schemas"]["Attachments"];
+        };
+        /** ReportContent */
+        ReportContent: {
+            /** Clauses */
+            clauses: string[];
+            /** Description */
+            description: string;
+            /** Grounds */
+            grounds: string;
+            /** Crimes */
+            crimes: string[];
+            /** Completed */
+            completed: boolean | null;
+        };
+        /** ReportCustomer */
+        ReportCustomer: {
+            /** Party Id */
+            party_id: string;
+            /** Name */
+            name: string | null;
+            /** Kind */
+            kind: string | null;
+            /** Accounts */
+            accounts: string[];
+            /** Missing */
+            missing: string[];
+        };
+        /** ReportDraft */
+        ReportDraft: {
+            /** Description */
+            description: string;
+            /** Grounds */
+            grounds: string;
+            /** Crimes */
+            crimes: string[];
+            /** Clauses */
+            clauses: string[];
+        };
+        /** ReportEdit */
+        ReportEdit: {
+            /** Revision */
+            revision: number;
+            content: components["schemas"]["Content"];
+        };
+        /** ReportStep */
+        ReportStep: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+        };
+        /** ReportTransactions */
+        ReportTransactions: {
+            /** Count */
+            count: number;
+            /** First */
+            first: string | null;
+            /** Last */
+            last: string | null;
+            /** Flows */
+            flows: components["schemas"]["Flow"][];
+            /** Totals */
+            totals: components["schemas"]["FlowTotal"][];
+        };
+        /** Reporter */
+        Reporter: {
+            /** Bank */
+            bank: string;
         };
         /** Return */
         Return: {
@@ -1564,10 +1940,6 @@ export interface components {
             rule_score: number | null;
             /** Top Features */
             top_features: components["schemas"]["FeatureContribution"][];
-            /** Llm Triage */
-            llm_triage: {
-                [key: string]: unknown;
-            } | null;
             /** Decision */
             decision?: string | null;
         };
@@ -1579,6 +1951,15 @@ export interface components {
             count: number;
             /** Cases */
             cases: components["schemas"]["CaseSummary"][];
+        };
+        /** Signatures */
+        Signatures: {
+            /** Drafter */
+            drafter: string | null;
+            /** Controller */
+            controller: string | null;
+            /** Signer */
+            signer: string | null;
         };
         /** Simulation */
         Simulation: {
@@ -1609,12 +1990,24 @@ export interface components {
             /** Reason */
             reason: string;
         };
-        /** Submission */
-        Submission: {
-            /** Version */
-            version: number;
-            /** Summary */
-            summary: string;
+        /** Statement */
+        Statement: {
+            /** First */
+            first: string | null;
+            /** Last */
+            last: string | null;
+            /** Covers Six Months */
+            covers_six_months: boolean;
+        };
+        /**
+         * TextPart
+         * @description A stretch of text. An account number is apart, so the console can keep it masked.
+         */
+        TextPart: {
+            /** Text */
+            text: string;
+            /** Account */
+            account: string | null;
         };
         /** TimelineEntry */
         TimelineEntry: {
@@ -1651,6 +2044,13 @@ export interface components {
             pay_currency: string | null;
             /** Payment Format */
             payment_format: string | null;
+        };
+        /** Unknown */
+        Unknown: {
+            /** Segments */
+            segments: components["schemas"]["TextPart"][];
+            /** Next Step */
+            next_step: components["schemas"]["TextPart"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -2411,7 +2811,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Submission"];
+                "application/json": components["schemas"]["Change"];
             };
         };
         responses: {
@@ -2897,7 +3297,359 @@ export interface operations {
             };
         };
     };
-    ask_case_api_v1_cases__case_id__ask_post: {
+    get_report_api_v1_cases__case_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_report_api_v1_cases__case_id__report_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_assistant_api_v1_cases__case_id__assistant_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assistant"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assistant_busy_api_v1_cases__case_id__assistant_busy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_brief_api_v1_cases__case_id__assistant_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_report_api_v1_cases__case_id__assistant_draft_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_assistant_api_v1_cases__case_id__assistant_ask_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2913,13 +3665,70 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_assistant_api_v1_cases__case_id__assistant_runs__run_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Forbidden */
             403: {

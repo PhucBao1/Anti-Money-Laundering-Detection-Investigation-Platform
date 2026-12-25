@@ -16,13 +16,14 @@ import psycopg2
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from prometheus_client import make_asgi_app
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from fincrime_core.observability.tracing import setup_tracing
 from fincrime_core.contracts.case import Case
 from fincrime_core.rules import Edits
-from case_manager import (audit, auth, lakehouse, parties, qa, rules, schemas, simulation, staff,
-                          store, views, workflow)
+from case_manager import (audit, auth, lakehouse, llm, parties, report, rules, schemas, simulation,
+                          staff, store, views, workflow)
+from case_manager.assistant import evidence, runs
 from case_manager.auth import AML_READERS, Role, User
 
 logger = logging.getLogger(__name__)
@@ -67,7 +68,6 @@ router = APIRouter(prefix="/api/v1", dependencies=[Depends(reader)],
 
 setup_tracing(app, service_name="fraud-case-manager")
 
-# Exposes the counters defined in trace.py and llm.py.
 metrics_app = make_asgi_app()
 app.mount("/metrics", metrics_app)
 
@@ -134,10 +134,6 @@ class Conclusion(Change):
     crime_signs: bool = False
 
 
-class Submission(Change):
-    summary: str
-
-
 class Return(Change):
     reason: str
 
@@ -179,9 +175,13 @@ class RulesReason(RulesChange):
 
 
 class Question(Body):
-    question: str
-    # Defaults to the case's highest-risk alert.
-    alert_id: Optional[str] = None
+    question: str = Field(min_length=3, max_length=500)
+
+
+class ReportEdit(Body):
+    # The revision the caller was looking at, 0 before the first save.
+    revision: int
+    content: report.Content
 
 
 @app.get("/health")
@@ -249,7 +249,7 @@ def get_evidence(case_id: str, user: User = Depends(reader)):
 
 @router.get("/cases/{case_id}/scores", response_model=list[schemas.Scores])
 def get_scores(case_id: str, user: User = Depends(reader)):
-    """Return the scores, what drove them and the AI write-up.
+    """Return the scores and what drove them.
 
     An investigator gets 409 until they have recorded their own assessment.
     """
@@ -313,9 +313,9 @@ def conclude(case_id: str, body: Conclusion, user: User = Depends(allowed(Role.I
 
 
 @router.post("/cases/{case_id}:submit", response_model=Case)
-def submit(case_id: str, body: Submission, user: User = Depends(allowed(Role.INVESTIGATOR))):
-    """Send the report to the controller."""
-    return workflow.submit(case_id, body.version, body.summary, user)
+def submit(case_id: str, body: Change, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Send the saved report to the controller. 422 names the parts still empty."""
+    return workflow.submit(case_id, body.version, user)
 
 
 # The role depends on the step, and a refused attempt is recorded, so workflow.py checks it.
@@ -365,25 +365,79 @@ def answer_request(case_id: str, request_id: str, body: BranchAnswer,
     return workflow.record_answer(case_id, request_id, body.answer, user)
 
 
-@router.post("/cases/{case_id}/ask")
-def ask_case(case_id: str, request: Question,
-             user: User = Depends(allowed(Role.INVESTIGATOR, Role.CONTROLLER,
-                                          Role.LEGAL_REPRESENTATIVE))):
-    """Answer a question about one alert of the case, using only its evidence.
-
-    Synchronous. Expect 30 seconds to 3 minutes when the model runs on CPU.
-    If no grounded answer is found, returns a refusal with `grounded: false`.
-    """
+@router.get("/cases/{case_id}/report", response_model=schemas.Report)
+def get_report(case_id: str, user: User = Depends(reader)):
+    """Return the report: the draft, or what was submitted once it is with the approvers."""
     row = _load(case_id)
-    # The evidence given to the model includes the scores, so its answer can repeat them.
-    _require_scores(row, user, "ask")
-    alerts = store.alerts_of(case_id)
-    if request.alert_id:
-        alerts = [alert for alert in alerts if alert.alert_id == request.alert_id]
-        if not alerts:
-            raise HTTPException(404, f"no alert {request.alert_id} in {case_id}")
-    _viewed(user, "ask", row, question=request.question, alert_id=alerts[0].alert_id)
-    return qa.ask(alerts[0], request.question)
+    _viewed(user, "view_report", row)
+    return report.read(row)
+
+
+@router.put("/cases/{case_id}/report", response_model=schemas.Report)
+def save_report(case_id: str, body: ReportEdit, user: User = Depends(allowed(Role.INVESTIGATOR))):
+    """Save the parts a person writes."""
+    report.save(case_id, body.revision, body.content, user)
+    return report.read(_load(case_id))
+
+
+assistant_users = allowed(Role.INVESTIGATOR, Role.CONTROLLER, Role.LEGAL_REPRESENTATIVE)
+
+
+@router.get("/cases/{case_id}/assistant", response_model=schemas.Assistant)
+def get_assistant(case_id: str, user: User = Depends(reader)):
+    """Return what the assistant wrote. An investigator gets 409 until they have assessed."""
+    row = _load(case_id)
+    # The assistant is told the model's score, so what it writes can repeat it.
+    _require_scores(row, user, "view_assistant")
+    _viewed(user, "view_assistant", row)
+    found = runs.of_case(case_id)
+    brief = next((run for run in found if run["task"] == "brief" and run["status"] == "done"), None)
+    names = {"brief": "brief", "question": "answer", "report": "report"}
+    return {"enabled": llm.enabled(),
+            "out_of_date": bool(brief) and brief["evidence"] != evidence.fingerprint(
+                evidence.load(row, history=False)),
+            "runs": [{**run, names[run["task"]]: run["result"]} for run in found]}
+
+
+@router.get("/cases/{case_id}/assistant/busy")
+def assistant_busy(case_id: str, _: User = Depends(reader)) -> bool:
+    """Whether an answer is on its way. For a page that waits: it reveals nothing, so it is not
+    recorded as a view."""
+    return any(run["status"] in ("queued", "running") for run in runs.of_case(case_id))
+
+
+def _ask(case_id: str, task: str, user: User, question: str | None = None) -> None:
+    row = _load(case_id)
+    _require_scores(row, user, f"assistant_{task}")
+    if not llm.enabled():
+        raise workflow.Refused("the assistant is switched off", code="assistant_off")
+    if task == "report" and (row["status"] != "drafting" or row["assignee_id"] != user.id):
+        raise workflow.Refused("only the person writing the report can have it drafted",
+                               code="wrong_step")
+    runs.enqueue(case_id, row["party_id"], task, user, question)
+
+
+@router.post("/cases/{case_id}/assistant:brief", status_code=202)
+def write_brief(case_id: str, user: User = Depends(allowed(Role.INVESTIGATOR))) -> None:
+    """Weigh the case again, for instance after new evidence."""
+    _ask(case_id, "brief", user)
+
+
+@router.post("/cases/{case_id}/assistant:draft-report", status_code=202)
+def draft_report(case_id: str, user: User = Depends(allowed(Role.INVESTIGATOR))) -> None:
+    """Draft sections IV.3 and IV.4. The draft changes nothing until a person copies it."""
+    _ask(case_id, "report", user)
+
+
+@router.post("/cases/{case_id}/assistant:ask", status_code=202)
+def ask_assistant(case_id: str, body: Question, user: User = Depends(assistant_users)) -> None:
+    """Ask about this case. Read the answer from `GET .../assistant`."""
+    _ask(case_id, "question", user, body.question)
+
+
+@router.post("/cases/{case_id}/assistant/runs/{run_id}:stop", status_code=204)
+def stop_assistant(case_id: str, run_id: str, user: User = Depends(assistant_users)) -> None:
+    runs.stop(case_id, _load(case_id)["party_id"], run_id, user)
 
 
 @router.get("/parties/{party_id}", response_model=schemas.Party)

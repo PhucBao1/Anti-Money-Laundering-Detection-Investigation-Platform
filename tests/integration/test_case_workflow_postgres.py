@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from case_manager import audit, staff, store, views, workflow
+from case_manager import audit, report, staff, store, views, workflow
 from case_manager.auth import Role, User
 from case_manager.workflow import Forbidden, Invalid, NotFound, Refused
 from fincrime_core.contracts.alert import Alert
@@ -51,9 +51,17 @@ def drafted(new_case, by=LAN, crime_signs=False):
                              crime_signs, by)
 
 
+def submit(case, by):
+    """Write the report and send it on."""
+    written = report.read(store.get_row(case.case_id))
+    report.save(case.case_id, written["revision"], report.Content(
+        clauses=["28.2"], description="who paid whom", grounds="why", completed=True), by)
+    return workflow.submit(case.case_id, case.version, by)
+
+
 def submitted(new_case, by=LAN):
     case = drafted(new_case, by)
-    return workflow.submit(case.case_id, case.version, "report text", by)
+    return submit(case, by)
 
 
 def denied(case_id):
@@ -70,7 +78,7 @@ def test_from_alert_to_filed_report(new_case):
     assert (case.status, case.outcome) == ("filed", "escalated")
     assert (case.drafter, case.controller, case.signer) == ("lan", "hoa", "quang")
     done = [e["action"] for e in reversed(audit.of_case(case.case_id))]
-    assert done == ["case_opened", "claim", "assess", "conclude", "submit", "approve", "approve",
+    assert done == ["case_opened", "claim", "assess", "conclude", "save_report", "submit", "approve", "approve",
                     "file"]
 
 
@@ -99,7 +107,7 @@ def test_handing_the_case_over_does_not_let_its_author_approve(new_case):
     staff.remember(MINH)
     case = drafted(new_case, by=author)
     case = workflow.assign(case.case_id, case.version, "minh", THU)
-    case = workflow.submit(case.case_id, case.version, "report text", MINH)
+    case = submit(case, MINH)
     with pytest.raises(Forbidden, match="prepared"):
         workflow.approve(case.case_id, case.version, author)
 
@@ -132,7 +140,7 @@ def test_a_returned_report_needs_both_signatures_again(new_case):
     assert (case.status, case.controller, case.return_reason) == (
         "drafting", None, "name the counterparties")
     assert [c["case_id"] for c in views.queue("returned", LAN)] == [case.case_id]
-    case = workflow.submit(case.case_id, case.version, "better text", LAN)
+    case = submit(case, LAN)
     assert case.status == "pending_control" and case.return_reason is None
 
 

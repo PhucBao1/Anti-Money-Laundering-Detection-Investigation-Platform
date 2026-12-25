@@ -18,9 +18,7 @@ from confluent_kafka import Consumer, KafkaError, Producer, TopicPartition
 from pydantic import ValidationError
 
 from fincrime_core.contracts.alert import Alert
-from case_manager import regulatory, sampling, semantic, store, trace, workflow
-from case_manager.agent import investigate
-from case_manager.narrative import evidence_pack
+from case_manager import sampling, store, workflow
 
 
 logging.basicConfig(level=logging.INFO)
@@ -106,20 +104,10 @@ def handle(event: dict) -> bool:
                     alert.alert_id, ring["hops"], ring["days"],
                     " -> ".join(ring["accounts"]))
 
-    # Optional: the case opens whether or not the model produces a write-up.
-    if os.getenv("LLM_ENABLED", "false").lower() == "true":
-        write_up = _investigate(alert)
-        if write_up:
-            alert.llm_triage = write_up
-
     case_id = store.add_alert(alert)
     if case_id is None:
         return False                      # redelivered: already stored and indexed
     logger.info("%s: %s", case_id, alert.summary())
-
-    # Must follow the insert: `alert_vectors` references `alerts`.
-    if os.getenv("LLM_ENABLED", "false").lower() == "true":
-        semantic.index(alert.alert_id, evidence_pack(alert))
     return True
 
 
@@ -136,16 +124,6 @@ def _maybe_sample(event: dict) -> None:
         logger.warning("approval %s left out of the sample: %s", event.get("transaction_id"), exc)
         return
     sampling.consider(alert)
-
-
-def _investigate(alert: Alert) -> dict | None:
-    """Run the agent; an error must not stop the case from opening."""
-    try:
-        return investigate(alert)
-    except Exception:
-        logger.warning("investigation unavailable for %s; the case opens without a write-up",
-                       alert.alert_id, exc_info=True)
-        return None
 
 
 def dead_letter(producer, msg, error: Exception) -> None:
@@ -235,11 +213,6 @@ def main() -> None:
     signal.signal(signal.SIGINT, _shutdown)
 
     store.init_schema()
-    # Optional schemas for the AI layer. Each one logs a warning if its backend is missing.
-    if os.getenv("LLM_ENABLED", "false").lower() == "true":
-        semantic.init_schema()
-        trace.init_schema()
-        regulatory.init_schema()
 
     consumer = Consumer(CONSUMER_CONFIG)
     consumer.subscribe([AUDIT_TOPIC])

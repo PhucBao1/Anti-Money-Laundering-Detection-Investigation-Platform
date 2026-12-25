@@ -137,7 +137,7 @@ def evidence(case_id: str, dsn: str = None) -> list[dict]:
 
 def scores(row: dict, user: User, dsn: str = None) -> list[dict]:
     fields = {"alert_id", "risk_score", "model_risk", "model_score", "rule_score",
-              "top_features", "llm_triage"}
+              "top_features"}
     # An approved transfer can only be here through the sample.
     if may_see_origin(row, user):
         fields.add("decision")
