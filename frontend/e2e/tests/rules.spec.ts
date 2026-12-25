@@ -30,6 +30,7 @@ test("a manager tunes a rule, sees what it would do, and cannot approve it alone
   await binh.getByText("Trả lại", { exact: true }).first().click();
   await binh.getByLabel("Cần sửa gì").fill("Nói rõ hơn.");
   await binh.getByRole("button", { name: "Trả lại", exact: true }).click();
+  await expect(binh.getByRole("button", { name: "Duyệt và bật" })).toHaveCount(0);
 
   await thu.reload();
   await expect(thu.getByText("Nói rõ hơn.")).toBeVisible();
